@@ -70,7 +70,7 @@ def balance(db,uid,*,before=None):
         while index<len(events) and events[index][0]<cutoff:
             points+=events[index][1]
             index+=1
-        points//=2
+        points=reckoning_score(points)
     return points+sum(delta for _,delta in events[index:])
 
 
@@ -108,6 +108,33 @@ def display(points):
     if len(text)>80:
         return ('−' if points<0 else '')+text[:6]+'… ('+str(len(text))+' digits)'
     return f'{points:,}'
+
+
+def level(points):
+    from custom_types import Neighbor
+    # Detached Neighbor uses the actual profile conversion without touching files.
+    neighbor=Neighbor(0,GUILD_ID,link=False)
+    neighbor.XP=abs(points)
+    result=neighbor.get_level()
+    return -result if points<0 else result
+
+
+def reckoning_score(points):
+    """Match xp_reset -> strip(levels=int(level/2)), mirrored for debt."""
+    from custom_types import Neighbor
+    current=abs(level(points))
+    if points<0 and current==0:
+        return points  # Never deepen debt when there are no levels to remove.
+    threshold=Neighbor.get_XP_for_level
+    distance=threshold(current+1)-threshold(current)
+    remaining=(threshold(current+1)-abs(points))/distance
+    reduced=current-int(current/2)
+    result=threshold(reduced)+int((threshold(reduced+1)-threshold(reduced))*remaining)
+    return -min(abs(points),result) if points<0 else result
+
+
+def display_with_level(points):
+    return f'{display(points)} (Lvl: {level(points)})'
 
 
 def mirror(neighbor,points):
@@ -306,17 +333,21 @@ async def monthly_rewards(client,*,store=None,now=None):
                         continue
                 if member.bot:
                     continue
-                label=discord.utils.escape_mentions(discord.utils.escape_markdown(member.display_name.replace('\n',' ')[:70]))
-                lines.append(f"{len(lines)-1}. **{label}** — {display(points)}")
+                from commands.commands import clean_nick
+                name=await clean_nick(member,guild)
+                label=discord.utils.escape_mentions(discord.utils.escape_markdown((name or member.name).replace('\n',' ')[:70]))
+                lines.append(f"{len(lines)-1}. **{label}** (<@{uid}>) — {display_with_level(points)}")
                 if len(lines)==12:
                     break
             if len(lines)==2:
                 lines.append('No counting-game players recorded for this month.')
-            lines += ['', 'Scores shown are before the monthly halving. Your carried score has been halved and rounded down. Keep counting!',
+            lines += ['', 'Scores and levels shown are before the monthly reckoning. Counting levels have been reduced using the server XP reckoning. Keep counting!',
                       '',f'<@&{NEIGHBORS_ROLE}>']
             with store.connect() as db:
                 db.execute("UPDATE counting_month SET status='pending' WHERE period=?",(period,))
             posted=await target.send('\n'.join(lines),nonce=nonce,allowed_mentions=discord.AllowedMentions(
-                everyone=False,users=False,roles=[discord.Object(id=NEIGHBORS_ROLE)],replied_user=False))
+                everyone=False,users=[discord.Object(id=uid) for uid,_ in json.loads(snapshot)
+                                      if f'(<@{uid}>)' in '\n'.join(lines)],
+                roles=[discord.Object(id=NEIGHBORS_ROLE)],replied_user=False))
             with store.connect() as db:
                 db.execute("UPDATE counting_month SET status='sent',message_id=? WHERE period=?",(posted.id,period))

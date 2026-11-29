@@ -60,23 +60,49 @@ class ScoreTests(unittest.TestCase):
         self.award(2,2,-5)
         scores.roll(self.store,'2027-01',self.boundary)
         scores.roll(self.store,'2027-01',self.boundary)
-        self.assertEqual(scores.score(self.store,1),12)
-        self.assertEqual(scores.score(self.store,2),-3)
+        self.assertEqual(scores.score(self.store,1),46)
+        self.assertEqual(scores.score(self.store,2),-5)
         self.assertEqual(self.store.load(CHANNEL_ID),self.state)
 
     def test_posts_after_cutoff_are_not_halved(self):
         self.award(1,1,20)
         self.award(2,1,6,self.boundary+timedelta(hours=1))
         scores.roll(self.store,'2027-01',self.boundary)
-        self.assertEqual(scores.score(self.store,1),16)
+        self.assertEqual(scores.score(self.store,1),57)
         self.award(3,1,6,self.boundary-timedelta(hours=1))
-        self.assertEqual(scores.score(self.store,1),19)
+        self.assertEqual(scores.score(self.store,1),51)
 
     def test_missed_months_apply_each_halving_once(self):
         self.award(1,1,101)
         for period,cutoff in scores.cutoffs(datetime(2027,3,3,tzinfo=timezone.utc)):
             scores.roll(self.store,period,cutoff)
-        self.assertEqual(scores.score(self.store,1),12)
+        self.assertEqual(scores.score(self.store,1),186)
+
+    def test_signed_levels_use_exact_neighbor_profile_curve(self):
+        from custom_types import Neighbor
+        for magnitude in [0,1,70,71,72,1000,10000,100000]:
+            neighbor=Neighbor(0,647883751853916162,link=False)
+            neighbor.XP=magnitude
+            self.assertEqual(scores.level(magnitude),neighbor.get_level())
+            self.assertEqual(scores.level(-magnitude),-neighbor.get_level())
+        self.assertEqual(scores.display_with_level(-1000),'-1,000 (Lvl: -4)')
+
+    def test_reckoning_matches_real_server_strip_and_recovers_debt(self):
+        from custom_types import Neighbor
+        tree=ast.parse((Path(__file__).resolve().parents[1]/'commands/commands.py').read_text())
+        strip=next(node for node in tree.body if getattr(node,'name',None)=='strip')
+        namespace={'Neighbor':Neighbor}
+        exec(compile(ast.Module(body=[strip],type_ignores=[]),'<strip>','exec'),namespace)
+        for points in [0,25,71,72,112,1000,10000,100000,1000000]:
+            neighbor=Neighbor(0,647883751853916162,link=False)
+            neighbor.XP=points
+            namespace['strip'](neighbor,levels=int(neighbor.get_level()/2))
+            self.assertEqual(scores.reckoning_score(points),neighbor.XP)
+            if points:
+                debt=scores.reckoning_score(-points)
+                self.assertLessEqual(abs(debt),points)
+                self.assertLessEqual(debt,0)
+        self.assertEqual(scores.reckoning_score(-1000),-296)
 
     def test_inventory_mirror_is_permanent_and_updates_single_item(self):
         neighbor=Mock(ID=1)
@@ -97,6 +123,10 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
         self.store=CountingStore(Path(self.tmp.name)/'scores.sqlite3')
         self.boundary=datetime(2027,1,2,0,1).astimezone()
         self.state=dict(channel_id=CHANNEL_ID)
+        self.clean_nick=AsyncMock(side_effect=lambda member,guild:member.display_name.replace('[F] ', '').replace('🔥', '').strip())
+        self.command_patch=patch.dict('sys.modules',{'commands.commands':NS(clean_nick=self.clean_nick)})
+        self.command_patch.start()
+        self.addCleanup(self.command_patch.stop)
 
     async def asyncTearDown(self):
         self.tmp.cleanup()
@@ -136,7 +166,7 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
                 occurred=(self.boundary-timedelta(days=1)).timestamp(),milestone=False))
         target=NS(send=AsyncMock(return_value=NS(id=900)))
         guild=NS(fetch_channel=AsyncMock(return_value=target),
-                 get_member=lambda uid:NS(display_name=f'Player {uid}',bot=False))
+                 get_member=lambda uid:NS(display_name=f'[F] Player {uid} 🔥',bot=False))
         client=NS(get_guild=lambda gid:guild,user=NS(id=99))
         with patch('commands.counting_game._games',{}):
             await scores.monthly_rewards(client,store=self.store,now=self.boundary+timedelta(hours=1))
@@ -145,12 +175,14 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
         target.send.assert_awaited_once()
         text=target.send.call_args.args[0]
         self.assertIn('**December 2026**',text)
-        self.assertIn('1. **Player 12** — 112',text)
-        self.assertIn('10. **Player 3**',text)
+        self.assertIn('1. **Player 12** (<@12>) — 112 (Lvl: 1)',text)
+        self.assertIn('10. **Player 3** (<@3>)',text)
         self.assertNotIn('Player 2**',text)
         self.assertIn(f'<@&{scores.NEIGHBORS_ROLE}>',text)
-        self.assertFalse(target.send.call_args.kwargs['allowed_mentions'].users)
-        self.assertEqual(scores.score(self.store,12),56)
+        self.assertEqual([user.id for user in target.send.call_args.kwargs['allowed_mentions'].users],list(range(12,2,-1)))
+        self.assertNotIn('🔥',text)
+        self.assertNotIn('[F]',text)
+        self.assertEqual(scores.score(self.store,12),175)
 
     async def test_uncertain_announcement_is_recovered_without_reposting_or_rehalving(self):
         self.store.save(self.state,score_event=dict(message_id=1,user_id=1,delta=25,
@@ -171,7 +203,7 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
                 await scores.monthly_rewards(client,store=self.store,now=self.boundary)
             await scores.monthly_rewards(client,store=self.store,now=self.boundary)
         target.send.assert_awaited_once()
-        self.assertEqual(scores.score(self.store,1),12)
+        self.assertEqual(scores.score(self.store,1),46)
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT status FROM counting_month').fetchone()[0],'sent')
 

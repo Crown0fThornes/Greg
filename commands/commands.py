@@ -8113,7 +8113,7 @@ async def profile(activator: Neighbor, context: Context):
     target_neighbor.expire_items();
 
     if context.guild.id==FF.guild:
-        from commands.counting_scores import sync_profile,display as display_counting_score
+        from commands.counting_scores import sync_profile,display_with_level as display_counting_score
         counting_points=sync_profile(target_neighbor)
 
     pretty_profile = target_neighbor.get_item_of_name("Prettier Profile");
@@ -8306,7 +8306,7 @@ async def inventory(activator: Neighbor, context: Context):
         inventory.sort(key = lambda x : 10000000000 if x.expiration == -1 else x.expiration);
         for item in inventory:
             if item.type=='counting_score':
-                from commands.counting_scores import display as display_counting_score
+                from commands.counting_scores import display_with_level as display_counting_score
                 profile += '> Counting Game Score: '+display_counting_score(int(item.values.get('points',0)))+'\n'
             else:
                 profile += "> " + str(item) + "\n";
