@@ -305,7 +305,8 @@ async def monthly_rewards(client,*,store=None,now=None):
         for period,boundary in due:
             await asyncio.to_thread(roll,store,period,boundary)
         with store.connect() as db:
-            pending=list(db.execute("SELECT period,cutoff,snapshot,status,nonce FROM counting_month WHERE status!='sent' ORDER BY period"))
+            pending=list(db.execute("SELECT period,cutoff,snapshot,status,nonce FROM counting_month "
+                                    "WHERE status!='sent' AND period NOT LIKE 'special-%' ORDER BY period"))
         if not pending:
             return
         target=await guild.fetch_channel(ANNOUNCEMENTS)

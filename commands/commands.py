@@ -5714,8 +5714,16 @@ async def reckoning_warning(client):
 
 @command_handler.Loop(hours=1, desc="Recover missed counting leaderboard announcements")
 async def recover_counting_rewards(client):
+    from commands.counting_special import run as special_counting_halving
+    await special_counting_halving(client)
     from commands.counting_scores import monthly_rewards
     await monthly_rewards(client)
+
+
+@command_handler.Scheduled(time="00:00", timezone="UTC", desc="One-time December 4 counting-only halving")
+async def special_counting_halving(client):
+    from commands.counting_special import run
+    await run(client)
 
 
 @command_handler.Scheduled(time="00:01", day_of_month=2, desc="Monthly XP reset")
