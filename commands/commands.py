@@ -5769,6 +5769,27 @@ async def xp_reset(client):
             neighbor.vacate_item(best_this_month);
     await bc.send("That feels much better! All done. #sorrynotsorry")
 
+@command_handler.Command(AccessType.PRIVILEGED, desc="Configure Farmmas gifts: $farmmasgifts help")
+async def farmmasgifts(activator: Neighbor, context: Context):
+    from commands.farmmas_gifts import command
+    try:
+        await command(context)
+    except ValueError as error:
+        raise CommandArgsError(str(error)) from error
+
+
+@command_handler.Scheduled(time="18:00", timezone="UTC", desc="Farmmas gifts: daily 2 PM ST starts and two-day draws")
+async def daily_farmmas_gifts(client):
+    from commands.farmmas_gifts import tick
+    await tick(client)
+
+
+@command_handler.Loop(minutes=5, desc="Recover Farmmas gift posting and drawings after restart")
+async def recover_farmmas_gifts(client):
+    from commands.farmmas_gifts import tick
+    await tick(client)
+
+
 # @command_handler.Scheduled(time="04:01")
 async def start_farmmas_giveaway(client):
     

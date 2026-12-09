@@ -1,0 +1,239 @@
+{
+  "year": 2026,
+  "days": [
+    {
+      "day": 9,
+      "title": "Get Together",
+      "mode": "items",
+      "prizes": [
+        "Nitro Full + Exclusive Farmmas Emoji 🎁",
+        "Nitro Basic",
+        "Nitro Basic",
+        "Nitro Basic",
+        "Nitro Basic"
+      ],
+      "council_signup": [
+        "Hayley",
+        "Graytr",
+        "Jenny",
+        "Jenny",
+        "Hayley"
+      ]
+    },
+    {
+      "day": 10,
+      "title": "Gingerbread House",
+      "mode": "bundle",
+      "prizes": [
+        "10 Gingerbread Cookies",
+        "50 Brown Sugar",
+        "10 Chocolate Rolls",
+        "10 Jellybeans",
+        "10 Lollipops"
+      ],
+      "coordinator": "Fancy",
+      "council_signup": [
+        "Fancy",
+        "pigpig",
+        "Fancy",
+        "Jenny",
+        "BackForty"
+      ]
+    },
+    {
+      "day": 11,
+      "title": "Winter Wonderland",
+      "mode": "bundle",
+      "prizes": [
+        "50 White Sugar",
+        "50 Cream",
+        "30 Wool",
+        "10 Vanilla Ice Cream",
+        "10 Plain Yogurt"
+      ],
+      "coordinator": "Graytr",
+      "council_signup": [
+        "Graytr",
+        "Graytr",
+        "Jazzy",
+        "Jenny",
+        "Graytr"
+      ],
+      "notes": "Jenny sent ice cream to Graytr already."
+    },
+    {
+      "day": 12,
+      "title": "Char-Gregory Board",
+      "mode": "bundle",
+      "prizes": [
+        "10 Veggie Platters",
+        "25 Cheese",
+        "100 Grapes",
+        "50 Bread",
+        "25 Nachos"
+      ],
+      "coordinator": "Jenny",
+      "council_signup": [
+        "Jenny",
+        "Jenny",
+        "Jazzy",
+        "Jenny",
+        "Jenny"
+      ]
+    },
+    {
+      "day": 13,
+      "title": "FIVE GOLDEN THINGS",
+      "mode": "bundle",
+      "prizes": [
+        "50 Butter",
+        "50 Honey",
+        "30 Gold Bars",
+        "10 Lemon Curd",
+        "10 Passion Fruit Jam"
+      ],
+      "council_signup": [
+        "Lava 50",
+        "",
+        "Graytr",
+        "Graytr",
+        "Archie 10; Tess 10; Graytr 20"
+      ]
+    },
+    {
+      "day": 14,
+      "title": "For the naughty list",
+      "mode": "bundle",
+      "prizes": [
+        "30 Coal Bars",
+        "10 Fruit Cakes",
+        "10 Canned Fish",
+        "10 Chili Fudge",
+        "50 Goat Cheese"
+      ],
+      "council_signup": [
+        "Graytr",
+        "Jazzy",
+        "Archie 10",
+        "Archie 10",
+        "Lava 150"
+      ]
+    },
+    {
+      "day": 15,
+      "title": "Under the Mistletoe",
+      "mode": "bundle",
+      "prizes": [
+        "10 Rings",
+        "10 Necklaces",
+        "10 Gracious Bouquets",
+        "10 Strawberries",
+        "10 Chocolate Fondue"
+      ],
+      "coordinator": "Jazzy",
+      "council_signup": [
+        "Jazzy",
+        "Jazzy",
+        "BackForty",
+        "Jazzy",
+        "Jazzy"
+      ]
+    },
+    {
+      "day": 16,
+      "title": "Sleigh Ride",
+      "mode": "bundle",
+      "prizes": [
+        "10 Hot Chocolate",
+        "10 Sweaters",
+        "10 Hats",
+        "10 Soup",
+        "10 Winter Stew"
+      ],
+      "council_signup": [
+        "Fancy 10, Lava 20",
+        "Fancy 10, Tess 10, Lava 10",
+        "Fancy 10, Tess 10, Lava 10",
+        "Fancy 10, Tess 10, Lava 20",
+        "Fancy 10, Tess 10"
+      ]
+    },
+    {
+      "day": 17,
+      "title": "The Grinch",
+      "mode": "items",
+      "prizes": [
+        "Steal 100 of an item from Theresa's Barn",
+        "Steal 100 of an item from Lincoln's Barn",
+        "Steal 100 of an item from Graytr's Barn",
+        "Steal 100 of an item from a Neighbor's Barn",
+        "Steal 100 of an item from a Neighbor's Barn"
+      ],
+      "coordinator": "Theresa",
+      "council_signup": [
+        "Theresa",
+        "Lincoln",
+        "Graytr",
+        "",
+        ""
+      ]
+    },
+    {
+      "day": 18,
+      "title": "Four Food Groups",
+      "mode": "bundle",
+      "prizes": [
+        "50 Syrup",
+        "50 Fresh Pasta",
+        "10 Jellybeans",
+        "10 Lollipops",
+        "10 Honey Popcorn"
+      ],
+      "council_signup": [
+        "Fancy 50",
+        "Fancy 50",
+        "BackForty",
+        "BackForty",
+        "Archie 20"
+      ]
+    },
+    {
+      "day": 19,
+      "title": "Treasure chest",
+      "mode": "items",
+      "prizes": [
+        "89 BEMs",
+        "89 SEMs",
+        "89 LEMs",
+        "89 TEMs",
+        "89 Tools"
+      ],
+      "council_signup": [
+        "",
+        "BackForty",
+        "",
+        "Tess",
+        "BackForty"
+      ]
+    },
+    {
+      "day": 20,
+      "title": "Stocking Stuffers",
+      "mode": "bundle",
+      "prizes": [
+        "1 Farm Pass",
+        "10 Honey Face Masks",
+        "10 Lemon Lotion",
+        "10 Calming Diffusers",
+        "10 Oranges"
+      ],
+      "council_signup": [
+        "",
+        "Archie 10",
+        "pigpig",
+        "pigpig",
+        "pigpig"
+      ]
+    }
+  ]
+}
