@@ -42,6 +42,37 @@ class RulesTests(unittest.TestCase):
             self.assertEqual(len(set(selected)),5)
             self.assertNotIn(0,selected)
 
+    def test_council_cannot_win_before_eighty_percent_of_non_council_neighbors_have_won(self):
+        neighbors=list(range(20))
+        council=list(range(100,105))
+        wins={uid:1 for uid in range(15)}
+        selected=gifts.select_winners(neighbors+council,wins,council=council,rng=random.Random(2))
+        self.assertEqual(set(selected),set(range(15,20)))
+
+    def test_council_unlocked_at_eighty_percent_and_does_not_dilute_neighbor_denominator(self):
+        neighbors=list(range(20))
+        council=list(range(100,200))
+        wins={uid:1 for uid in range(16)}
+        rng=Mock()
+        rng.sample.return_value=council[:5]
+        self.assertEqual(gifts.select_winners(neighbors+council,wins,council=council,rng=rng),council[:5])
+        self.assertEqual(set(rng.sample.call_args.args[0]),set(neighbors+council))
+
+    def test_unlocked_council_still_obeys_same_personal_win_cap(self):
+        neighbors=list(range(20))
+        council=[100,101,102,103,104,105]
+        wins={uid:1 for uid in range(16)}
+        wins[100]=2
+        rng=Mock()
+        rng.sample.return_value=council[1:]
+        gifts.select_winners(neighbors+council,wins,council=council,rng=rng)
+        self.assertNotIn(100,rng.sample.call_args.args[0])
+        self.assertIn(101,rng.sample.call_args.args[0])
+
+    def test_council_alone_cannot_unlock_their_own_eligibility(self):
+        with self.assertRaises(ValueError):
+            gifts.select_winners(range(10),{uid:10 for uid in range(10)},council=range(10))
+
     def test_bundle_vs_items_assignments_and_private_rules_not_published(self):
         base=dict(day=9,title='Dairy',prizes=json.dumps(['Cream','Cheese','Butter','Cream','Butter']),mode='items')
         text=gifts.results(base,[1,2,3,4,5])
@@ -233,6 +264,26 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.store.gift(2026,9)['winners']),winners)
         self.assertFalse(self.channel.send.call_args.kwargs['allowed_mentions'].everyone)
         self.assertEqual(set(u.id for u in self.channel.send.call_args.kwargs['allowed_mentions'].users),set(winners))
+
+    async def test_drawing_detects_current_council_roles_and_excludes_them_before_threshold(self):
+        self.configure()
+        for uid in range(6,11):
+            self.members[uid].roles.append(NS(id=gifts.COUNCIL_ROLE))
+        await gifts.tick(self.client,store=self.store,now=self.now)
+        self.reactors(self.messages[0],[list(range(1,11))])
+        await gifts.tick(self.client,store=self.store,now=self.now+timedelta(days=2))
+        self.assertEqual(set(json.loads(self.store.gift(2026,9)['winners'])),set(range(1,6)))
+
+    async def test_council_role_without_neighbor_role_never_qualifies(self):
+        self.configure()
+        self.members[1].roles=[NS(id=gifts.COUNCIL_ROLE)]
+        self.members[2].roles.append(NS(id=gifts.COUNCIL_ROLE))
+        await gifts.tick(self.client,store=self.store,now=self.now)
+        self.reactors(self.messages[0],[[1,2,3,4,5,6,7]])
+        council=set()
+        entrants=await gifts.eligible_entrants(self.guild,self.messages[0],council=council)
+        self.assertNotIn(1,entrants)
+        self.assertEqual(council,{2})
 
     async def test_lost_start_response_recovers_existing_message_and_reaction(self):
         self.configure()

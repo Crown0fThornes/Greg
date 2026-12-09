@@ -16,6 +16,7 @@ import discord
 GUILD_ID = 647883751853916162
 CHANNEL_ID = 784803565151453214
 NEIGHBOR_ROLE = 1181330910747054211
+COUNCIL_ROLE = 648188387836166168
 LOGO_ID = 1170071779037945907
 CLAIM_CHANNEL = 1033207181857800242
 ST = timezone(timedelta(hours=-4))
@@ -177,16 +178,22 @@ def cap_for(entrants, wins):
     return cap
 
 
-def select_winners(entrants, wins, *, rng=None):
+def select_winners(entrants, wins, *, council=(), rng=None):
     entrants = sorted(set(entrants))
-    cap = cap_for(entrants,wins)
-    eligible = [uid for uid in entrants if cap is None or wins.get(uid,0)<cap]
+    council = set(council)
+    neighbors = [uid for uid in entrants if uid not in council]
+    # Council participation cannot dilute the Neighbor thresholds or unlock
+    # eligibility by itself. Council still needs the Neighbor role to enter.
+    unlocked = bool(neighbors) and sum(wins.get(uid,0)>=1 for uid in neighbors)*100>=len(neighbors)*80
+    cap = cap_for(neighbors,wins)
+    eligible = [uid for uid in entrants if (uid not in council or unlocked)
+                and (cap is None or wins.get(uid,0)<cap)]
     if len(eligible)<5:
-        raise ValueError(f'Only {len(eligible)} eligible unique entrants under the current win cap; five are needed.')
+        raise ValueError(f'Only {len(eligible)} eligible unique entrants under the current eligibility rules; five are needed.')
     return (rng or random.SystemRandom()).sample(eligible,5)
 
 
-async def eligible_entrants(guild, message):
+async def eligible_entrants(guild, message, *, council=None):
     users = {}
     for reaction in message.reactions:
         async for user in reaction.users(limit=None):
@@ -196,10 +203,10 @@ async def eligible_entrants(guild, message):
             async for user in reaction.users(limit=None,type=discord.ReactionType.burst):
                 if not user.bot:
                     users[user.id] = user
-    return await eligible_members(guild,users)
+    return await eligible_members(guild,users,council=council)
 
 
-async def eligible_members(guild, users):
+async def eligible_members(guild, users, *, council=None):
     eligible = []
     for uid in sorted(users):
         try:
@@ -208,6 +215,8 @@ async def eligible_members(guild, users):
             continue
         if not member.bot and any(role.id==NEIGHBOR_ROLE for role in member.roles):
             eligible.append(uid)
+            if council is not None and any(role.id==COUNCIL_ROLE for role in member.roles):
+                council.add(uid)
     return eligible
 
 
@@ -272,19 +281,20 @@ async def start(store, channel, gift, now):
 async def close(store, channel, gift, now):
     year,day = gift['year'],gift['day']
     if gift['winners'] is None:
+        council = set()
         if gift['entrants'] is None:
             message = await channel.fetch_message(gift['start_id'])
-            entrants = await eligible_entrants(channel.guild,message)
+            entrants = await eligible_entrants(channel.guild,message,council=council)
             with store.connect() as db:
                 db.execute('UPDATE gift SET entrants=? WHERE year=? AND day=?',(json.dumps(entrants),year,day))
         else:
-            entrants = await eligible_members(channel.guild,json.loads(gift['entrants']))
+            entrants = await eligible_members(channel.guild,json.loads(gift['entrants']),council=council)
         counts = Counter()
         with store.connect() as db:
             for row in db.execute('SELECT winners FROM gift WHERE year=? AND day<? AND winners IS NOT NULL',(year,day)):
                 counts.update(json.loads(row['winners']))
         try:
-            winners = select_winners(entrants,counts)
+            winners = select_winners(entrants,counts,council=council)
         except ValueError as error:
             with store.connect() as db:
                 db.execute("UPDATE gift SET state='blocked',blocked=? WHERE year=? AND day=?",(str(error),year,day))
