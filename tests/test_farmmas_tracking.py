@@ -27,6 +27,7 @@ class TrackingTest(unittest.IsolatedAsyncioTestCase):
             category.permissions_for.return_value = NS(view_channel=False)
             channel = Mock(spec=gifts.discord.TextChannel)
             channel.name = gifts.TRACK_CHANNEL
+            channel.mention = '<#123>'
             channel.category_id = category.id
             channel.permissions_for.return_value = NS(view_channel=False)
             seen = []
@@ -47,16 +48,23 @@ class TrackingTest(unittest.IsolatedAsyncioTestCase):
             channel.history=history
             channel.send=AsyncMock(side_effect=send)
             guild.fetch_channel=AsyncMock(return_value=category)
-            guild.fetch_channels=AsyncMock(return_value=[])
-            guild.create_text_channel=AsyncMock(return_value=channel)
-            _, count = await gifts.sync_tracking(guild,db,2026)
-            self.assertEqual(count,1)
+            category.text_channels = []
+            guild.fetch_channels = AsyncMock(side_effect=gifts.discord.InvalidData(
+                'Unknown channel type 20 for channel ID 1569594861953486856.'))
+            async def create(*args, **kwargs):
+                # discord.py caches a newly created text channel before returning.
+                category.text_channels.append(channel)
+                return channel
+            guild.create_text_channel = AsyncMock(side_effect=create)
+            context = NS(guild=guild, author=NS(roles=[NS(id=gifts.COUNCIL_ROLE)]),
+                         message=NS(content='$farmmasgifts track'), send=AsyncMock())
+            await gifts.command(context, store=db, now=now)
+            context.send.assert_awaited_once_with('<#123>: 1 Farmmas days synced.')
             self.assertIn('Farmmas Day 11',seen[0].content)
             self.assertIn('Full bundle',seen[0].content)
             self.assertNotIn('89 BEMs',seen[0].content)
             self.assertEqual([r.emoji for r in seen[0].reactions],list(gifts.TRACK_REACTIONS))
             guild.create_text_channel.assert_awaited_once()
-            guild.fetch_channels.return_value = [channel]
             seen[0].reactions.append(NS(me=False,emoji='1️⃣'))
             with db.connect() as c:
                 c.execute("UPDATE gift SET winners='[1,2,3,4,5]' WHERE day=19")
@@ -72,6 +80,11 @@ class TrackingTest(unittest.IsolatedAsyncioTestCase):
             channel.send.assert_awaited()
             self.assertEqual(channel.send.await_count,2)
             self.assertEqual(seen[0].add_reaction.await_count,5)
+            guild.create_text_channel.assert_awaited_once()
+            guild.fetch_channels.assert_not_awaited()
+            category.text_channels = [channel, channel]
+            with self.assertRaisesRegex(ValueError,'duplicate tracker channels'):
+                await gifts.sync_tracking(guild,db,2026)
             category.permissions_for.return_value = NS(view_channel=True)
             with self.assertRaisesRegex(ValueError,'visible to @everyone'):
                 await gifts.sync_tracking(guild,db,2026)

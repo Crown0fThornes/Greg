@@ -369,9 +369,9 @@ async def sync_tracking(guild, store, year):
         raise ValueError('The requested Council category was not found in FF.')
     if category.permissions_for(guild.default_role).view_channel:
         raise ValueError('The requested category is visible to @everyone; no tracker was created.')
-    channels = [ch for ch in await guild.fetch_channels()
-                if isinstance(ch, discord.TextChannel) and ch.category_id==category.id
-                and ch.name==TRACK_CHANNEL]
+    # The all-channel REST fetch can fail on newer Discord channel types.
+    # Use the category's cached text channels; discord.py also caches creations immediately.
+    channels = [ch for ch in category.text_channels if ch.name == TRACK_CHANNEL]
     if len(channels)>1:
         raise ValueError('There are duplicate tracker channels; keep one before retrying.')
     channel = channels[0] if channels else await guild.create_text_channel(
