@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from commands.hk_reminders import HKReminders, NEIGHBORHOODS, SERVER_TIME, due, parse_task, subscribed
 
@@ -66,6 +66,20 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([r.id for r in mentions.roles],[role])
         await HKReminders(self.path).run(self.client,now=self.now+dt.timedelta(minutes=1))
         self.assertTrue(all(self.targets[NEIGHBORHOODS[x][0]].send.await_count==1 for x in self.logos))
+
+    async def test_recess_channel_posts_without_mentions_or_volunteer_dms(self):
+        now=dt.datetime(2027,1,5,12,tzinfo=dt.timezone.utc)
+        with patch("commands.hk_reminders.assignees",new=AsyncMock(return_value=([77],None))), \
+             patch("commands.hk_reminders.send_task_dms",new=AsyncMock()) as dms:
+            await HKReminders(self.path).run(self.client,now=now)
+        dms.assert_not_awaited()
+        for logo in self.logos:
+            channel,_=NEIGHBORHOODS[logo]
+            sent=self.targets[channel].send.await_args
+            self.assertTrue(sent.args[0].startswith("[Cancelled for recess]"))
+            self.assertNotIn("<@",sent.args[0])
+            self.assertNotIn("@everyone",sent.args[0])
+            self.assertEqual(sent.kwargs["allowed_mentions"].to_dict(),{"parse":[]})
 
     async def test_fresh_reaction_removal_and_edited_schedule_cancel(self):
         self.signup.fetch_message.return_value=NS(id=123,content=self.message.content,reactions=[])

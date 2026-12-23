@@ -9,6 +9,7 @@ import re
 import sqlite3
 
 import discord
+from .council_recess import in_recess, send_routine
 import emoji
 
 from .hk_assignments import publish, assignees, week_start
@@ -235,6 +236,7 @@ class HKReminders:
             guild=client.get_guild(GUILD_ID)
             if guild is None:
                 return
+            recess=in_recess(now)
             delivery=DeliveryLog(self.path)
             from .hk_completion import completion_followups
             await completion_followups(guild,delivery,NEIGHBORHOODS,now)
@@ -284,14 +286,14 @@ class HKReminders:
                             delivery=DeliveryLog(self.path)
                         users,signup_url=await assignees(guild,delivery,emoji_id,target_id,message.id,task.emoji,local,with_signup=True)
                         posted_ping=None
-                        for part,content in enumerate(payloads(task,message,role_id,users,signup_url=signup_url)):
+                        for part,content in enumerate(payloads(task,message,role_id,() if recess else users,signup_url=signup_url)):
                             if part==0:
                                 content+='\n\nPlease react with ✅ when you’ve completed this task.'
                             key=(message.id,emoji_id,week,part)
                             if not delivery.claim(key):
                                 continue
                             try:
-                                sent=await target.send(content,allowed_mentions=discord.AllowedMentions(
+                                sent=await send_routine(target,content,now=now,allowed_mentions=discord.AllowedMentions(
                                     everyone=False,users=[discord.Object(id=user) for user in users],
                                     roles=[] if users else [discord.Object(id=role_id)],replied_user=False))
                             except (discord.Forbidden,discord.NotFound):
@@ -313,7 +315,8 @@ class HKReminders:
                             except discord.HTTPException:
                                 log.exception('Could not add completion reaction to HK ping %s',ping_id)
                             ping_url=f'https://discord.com/channels/{GUILD_ID}/{target_id}/{ping_id}'
-                            await send_task_dms(client,delivery,task,message,users,week,ping_url=ping_url)
+                            if not recess:
+                                await send_task_dms(client,delivery,task,message,users,week,ping_url=ping_url)
                     except discord.HTTPException:
                         log.exception('HK reminder failed for signup %s, emoji %s',message.id,emoji_id)
 

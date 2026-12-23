@@ -5,6 +5,7 @@ import logging
 import re
 
 import discord
+from .council_recess import send_routine
 
 GUILD_ID = 647883751853916162
 log = logging.getLogger(__name__)
@@ -91,7 +92,7 @@ async def publish(guild,delivery,neighborhoods,tasks,local,*,week=None):
                 try:
                     first_line,rest=content.split('\n',1)
                     post_content=first_line+(f'\n<@&{role_id}>' if part==0 else '')+'\n'+rest
-                    message=await target.send(post_content,
+                    message=await send_routine(target,post_content,now=local,
                                               allowed_mentions=discord.AllowedMentions(
                                                   everyone=False,users=False,
                                                   roles=[discord.Object(id=role_id)] if part==0 else [],

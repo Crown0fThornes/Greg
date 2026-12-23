@@ -1,6 +1,7 @@
 """One Council-role follow-up for an HK task unchecked after 24 hours."""
 import logging
 import discord
+from .council_recess import PREFIX, send_routine
 
 log=logging.getLogger(__name__)
 
@@ -26,6 +27,11 @@ async def completion_followups(guild,delivery,neighborhoods,now):
                 with delivery.connection() as db:
                     db.execute("INSERT OR IGNORE INTO completion_followup VALUES (?,?,'missing',NULL)",(nh,ping_id))
                 continue
+            if message.content.startswith(PREFIX):
+                # Recess assignments do not become overdue when Council returns.
+                with delivery.connection() as db:
+                    db.execute("INSERT OR IGNORE INTO completion_followup VALUES (?,?,'recess',NULL)",(nh,ping_id))
+                continue
             completed=False
             for reaction in message.reactions:
                 if str(reaction.emoji)=='✅':
@@ -44,7 +50,7 @@ async def completion_followups(guild,delivery,neighborhoods,now):
                      'Please check on it and react with ✅ on the original task ping when complete.\n\n'
                      f'Original ping: https://discord.com/channels/{guild.id}/{channel_id}/{ping_id}')
             try:
-                sent=await channel.send(content,allowed_mentions=discord.AllowedMentions(
+                sent=await send_routine(channel,content,now=now,allowed_mentions=discord.AllowedMentions(
                     everyone=False,users=False,roles=[discord.Object(id=role_id)],replied_user=False))
             except (discord.Forbidden,discord.NotFound):
                 # Definite rejection: allow a later attempt after permissions are fixed.

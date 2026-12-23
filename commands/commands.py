@@ -4878,6 +4878,7 @@ async def farmmas(client, guild, est_time):
         await channel.send("Day 12 results!\nThese are the results for yesterday's giveaway. Today's giveaway is still open above.\nGift 1. <@913823853787119639>\nGift 2. <@734811131054391396>\nGift 3. <@406079744539623424>\nGift 4. <@607199947279826966>\n\nCongrats all!\n<@&1181330910747054211>\nIf you won something, use <#1033207181857800242> to collect!\nThat's all for Farmmas. Thanks everyone!");
    
 async def hk_reminders(client, guild, est_time):
+    from commands.council_recess import send_routine
     hk_chat_ids = [1137251818515214397, 1066850141648199841, 1066850208073383936, 1173336119111336097, 1066850244173758524, 1334661096069660672, 1342334494048387082];
     hosp_chats = [(await guild.fetch_channel(id)) for id in hk_chat_ids];
     hk_role_ids = [1161310740502806568, 1111174280261148685, 1111174397626167296, 1204058075720327200, 1111174489661780009, 1334659966287478784, 1342329493720928376];
@@ -4886,26 +4887,27 @@ async def hk_reminders(client, guild, est_time):
         cur_chat = hosp_chats[i];
         cur_role = hk_role_ids[i];
         if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 4:
-            await cur_chat.send(f"Good afternoon! It's Friday already! Please discuss a plan for Monday, e.g. will be doing this week's tasks.");
+            await send_routine(cur_chat, f"Good afternoon! It's Friday already! Please discuss a plan for Monday, e.g. will be doing this week's tasks.");
         if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 6:
-            await cur_chat.send(f"Good afternoon! It's Sunday! Please post here who will be doing HK, and who will be doing OB if separate. <@&{cur_role}>");
+            await send_routine(cur_chat, f"Good afternoon! It's Sunday! Please post here who will be doing HK, and who will be doing OB if separate. <@&{cur_role}>");
         if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 5:
-            await cur_chat.send(f"Good afternoon! PREHKWLMGMT! It's the weekend. Please DM everyone on the waitlists, and update the waitlists by Monday to reflect who is still interested in joining. <@&{cur_role}>\nReact to this message to confirm job done for this week.");        
+            await send_routine(cur_chat, f"Good afternoon! PREHKWLMGMT! It's the weekend. Please DM everyone on the waitlists, and update the waitlists by Monday to reflect who is still interested in joining. <@&{cur_role}>\nReact to this message to confirm job done for this week.");
         if est_time.hour == 12 and est_time.minute == 20 and est_time.weekday() == 0:
-            await cur_chat.send(f"Good afternoon! It's Monday! Here's a checklist: \n1. HK Log \n2. Kicks/demotions/promotions\n3. Onboarding\n4. Message kicks/demotions\n5. Update roles!\n<@&{cur_role}> Please react or respond when done. Feel free to split up work amongst multiple people.");
+            await send_routine(cur_chat, f"Good afternoon! It's Monday! Here's a checklist: \n1. HK Log \n2. Kicks/demotions/promotions\n3. Onboarding\n4. Message kicks/demotions\n5. Update roles!\n<@&{cur_role}> Please react or respond when done. Feel free to split up work amongst multiple people.");
 
 async def hospitality_reminders(client, guild, est_time):
+    from commands.council_recess import send_routine
     hosp_chat_id = 1095356264441188383;
     hosp_chat = await guild.fetch_channel(hosp_chat_id);
 
     target = None
 
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 1:
-        target = await hosp_chat.send("Good afternoon! It's Tuesday! Let's check in with players who joined yesterday.\n1. Introduce yourself & ask if any questions or concerns.\n2. Send the video for the NH, even if you think they may have received it already.\n3. Suggest writing an introduction that includes a farm tag in order to get a family assignment.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
+        target = await send_routine(hosp_chat, "Good afternoon! It's Tuesday! Let's check in with players who joined yesterday.\n1. Introduce yourself & ask if any questions or concerns.\n2. Send the video for the NH, even if you think they may have received it already.\n3. Suggest writing an introduction that includes a farm tag in order to get a family assignment.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 2:
-        target = await hosp_chat.send("Good afternoon! It's Wednesday! Let's check in with players who joined two weeks ago.\nJust ask how they're doing, how they like the NH, and whether they have questions or concerns. Maybe, check on their derby performance the past two week and comment on that or offer suggestions.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
+        target = await send_routine(hosp_chat, "Good afternoon! It's Wednesday! Let's check in with players who joined two weeks ago.\nJust ask how they're doing, how they like the NH, and whether they have questions or concerns. Maybe, check on their derby performance the past two week and comment on that or offer suggestions.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 3:
-        target = await hosp_chat.send("Good afternoon! It's Thursday! **Let's check in with any Neighbor.** \n1. Pick someone arbitrary from the NH to check in with, whom you haven't talked to recently.\n-# The goal is to check in with ALL neighbors on a somewhat regular basis; 30 Neighbors / 1 Neighbor per week = Each player gets a DM like this once every ~30 weeks. It's not terribly often but it's something.\n2. Message them. There are many ways you could attempt to strike conversation or just show them you notice their \"work\".\n-# Ex: compliment recent derby performance, comment on their farm design, appreciate their participation in a recent FF event, simply ask if they have any issues or ideas for improvment in the NH, bring something up from their IRL life they recently posted about (recent vacation? hobby?), or any other ideas you have.\n3. Proceed with the convo.\n-# If they reply and attempt to further conversation, have a good, casual non-managerial convo with them! If they don't reply or just say something conversation-ending, that is okay too.\nThis does require paying some attention to your Neighbors, their performance, the stuff they post in NH chat or discord, and so on, so you know what to talk about.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
+        target = await send_routine(hosp_chat, "Good afternoon! It's Thursday! **Let's check in with any Neighbor.** \n1. Pick someone arbitrary from the NH to check in with, whom you haven't talked to recently.\n-# The goal is to check in with ALL neighbors on a somewhat regular basis; 30 Neighbors / 1 Neighbor per week = Each player gets a DM like this once every ~30 weeks. It's not terribly often but it's something.\n2. Message them. There are many ways you could attempt to strike conversation or just show them you notice their \"work\".\n-# Ex: compliment recent derby performance, comment on their farm design, appreciate their participation in a recent FF event, simply ask if they have any issues or ideas for improvment in the NH, bring something up from their IRL life they recently posted about (recent vacation? hobby?), or any other ideas you have.\n3. Proceed with the convo.\n-# If they reply and attempt to further conversation, have a good, casual non-managerial convo with them! If they don't reply or just say something conversation-ending, that is okay too.\nThis does require paying some attention to your Neighbors, their performance, the stuff they post in NH chat or discord, and so on, so you know what to talk about.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
     #     options = ["Good afternoon! It's Thursday! Time for a random task. **Let's check in with a veteran. Do NOT complete if you completed this same task last week (free day instead).** \n1. Pick someone arbitrary from the NH to check in with. The goal is to check-in with our players that have flown under the radar, every once in a while.\n2. Message them.\n3. There are many ways you could attempt to strike conversation: compliment recent derby performance, comment on their farm design, appreciate their participation in a recent FF event, simply ask if they have any issues or ideas of improvment in the NH, bring something up from their IRL life they recently posted about like asking how a recent vacation went, or any other ideas you have.\n<@&1111174820072276063> React to this message to confirm job done for this week.",
     #             "Good afternoon! It's Thursday! Time for a random task. **Let's write a note of appreciation. Do NOT complete if you completed this same task last week (free day instead).** \nHead over to the notes-of-appreciation channel and write a note for anyone in the server (in or out of your Neighborhood). Be sure to ping them!",
     #             "Good afternoon! It's Thursday! Time for a random task. **Let's get an in-game chat going! Do NOT complete if you completed this same task last week (free day instead).** \nDedicate 10-15 minutes to starting up and carrying a chat within your in-game NH chat. This makes it feel more homey, even for those who don't participate.",
@@ -4919,10 +4921,10 @@ async def hospitality_reminders(client, guild, est_time):
         
     #     target = await hosp_chat.send(random.choice(options));
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 4:
-        target = await hosp_chat.send("Good afternoon! It's Friday! Today's a good day to check in with Neighbors who are currently underperforming in derby.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
+        target = await send_routine(hosp_chat, "Good afternoon! It's Friday! Today's a good day to check in with Neighbors who are currently underperforming in derby.\n<@&1111174820072276063> React to this message to confirm job done for this week.");
     
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 5:
-        target = await hosp_chat.send("Good afternoon! It's the weekend! No tasks today :) (But I'm sure some of y'all on HK committees have PREHKWLMGMT to do...)")
+        target = await send_routine(hosp_chat, "Good afternoon! It's the weekend! No tasks today :) (But I'm sure some of y'all on HK committees have PREHKWLMGMT to do...)")
 
     if target: 
         await target.add_reaction("✅")
@@ -4967,14 +4969,15 @@ async def users_with_role(guild, role_id):
     return members;
 
 async def newspaper_reminders(client, guild, est_time):
+    from commands.council_recess import send_routine
     comms_chat_id = 1095356370557075487;
     comms_chat = await guild.fetch_channel(comms_chat_id);
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 4:
-        await comms_chat.send("Good afternoon! It's Friday already! Now is a great time to begin trying to find someone to write the story and someone to make the puzzle for Monday's newspaper edition. <@&1111173789179453451>")
+        await send_routine(comms_chat, "Good afternoon! It's Friday already! Now is a great time to begin trying to find someone to write the story and someone to make the puzzle for Monday's newspaper edition. <@&1111173789179453451>")
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 6:
-        await comms_chat.send("Good afternoon! It's Sunday! Ideally, the story and puzzle for this Monday's newspaper edition should be finalized by now. <@&1111173789179453451>")
+        await send_routine(comms_chat, "Good afternoon! It's Sunday! Ideally, the story and puzzle for this Monday's newspaper edition should be finalized by now. <@&1111173789179453451>")
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 0:
-        await comms_chat.send("Good afternoon! It's go time! Ideally, today's newspaper edition should be finalized and posted by now. <@&1111173789179453451>")
+        await send_routine(comms_chat, "Good afternoon! It's go time! Ideally, today's newspaper edition should be finalized and posted by now. <@&1111173789179453451>")
         
 async def pro_reminders(client, guild, est_time):
     if est_time.hour == 20 and est_time.minute == 40 and est_time.weekday() == 0:
@@ -5040,14 +5043,16 @@ async def carnival_reminders(client, guild, est_time):
         await pro_chat.send("Final reminder to post your proud-moment screenshot here if you have one! The Council will begin tallying up the screenshots in 4 hours.\n<@&1342329111359656008> @everyone")
 
 async def lotteries_reminders(client, guild, est_time):
+    from commands.council_recess import send_routine
     lott_chat_id = 1073421104057684058;
     lott_chat = await guild.fetch_channel(lott_chat_id);
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 2:
-        target = await lott_chat.send("Good afternoon! It's Wednesday! Lotto for last week is due today. <@&1111174094965178468>");
+        target = await send_routine(lott_chat, "Good afternoon! It's Wednesday! Lotto for last week is due today. <@&1111174094965178468>");
     if est_time.hour == 12 and est_time.minute == 0 and est_time.weekday() == 6:
-        target = await lott_chat.send("Good afternoon! Please roll the lottos with the bot before derby ends. <@&1111174094965178468>");
+        target = await send_routine(lott_chat, "Good afternoon! Please roll the lottos with the bot before derby ends. <@&1111174094965178468>");
 
 async def recruitment_reminders(client, guild, est_time):
+    from commands.council_recess import send_routine
     ad_chat_id = 792497521259315200
     ad_chat = await guild.fetch_channel(ad_chat_id)
     
@@ -5058,10 +5063,13 @@ async def recruitment_reminders(client, guild, est_time):
     high_rank_peeps  = [user.id for user in await users_with_role(guild, 1198350047759319131)]
     high_rank_peeps.extend([user.id for user in await users_with_role(guild, 1198349892419072050)]);
     
-    to_ping = random.choice(list(set(recruitment_peeps) & set(high_rank_peeps)))
+    eligible = list(set(recruitment_peeps) & set(high_rank_peeps))
+    if not eligible:
+        return
+    to_ping = random.choice(eligible)
     
     if est_time.hour == 12 and est_time.minute == 0:
-        await ad_chat.send(f"<@{to_ping}> I've chosen you at random! If you get a chance, check r/HD #seeking-neighborhood for a couple people to message.\nWhen you do, react to their msg with the fox.\n\nI recommend you introduce yourself, lead with which NH you think they'd be a good fit for and why. Wait til they reply, then send our server link to prevent getting flagged for spam. Maybe ping them in server to check DMs too.")        
+        await send_routine(ad_chat, f"<@{to_ping}> I've chosen you at random! If you get a chance, check r/HD #seeking-neighborhood for a couple people to message.\nWhen you do, react to their msg with the fox.\n\nI recommend you introduce yourself, lead with which NH you think they'd be a good fit for and why. Wait til they reply, then send our server link to prevent getting flagged for spam. Maybe ping them in server to check DMs too.")
 
 @command_handler.Scheduled("08:00", day_of_week=0, timezone="Etc/GMT+4",
                            desc="Review last week's recruitment joins and recognize scheduled ad posters")
@@ -5080,6 +5088,7 @@ async def recruitmentbaseline(activator: Neighbor, context: Context):
 
 
 async def personalized_recruitment_reminder(client, guild, est_time):
+    from commands.council_recess import send_routine
     ad_chat_id = 792497521259315200
     ad_chat = await guild.fetch_channel(ad_chat_id)
     
@@ -5103,9 +5112,9 @@ async def personalized_recruitment_reminder(client, guild, est_time):
 
     # 9am Reminder
     if est_time.hour >= 9 and est_time.minute >= 0 and remember("post_9am") is None:
-        msg = await ad_chat.send(f"Now is the beginning of the acceptable ad-posting window. If you are able to wait 1 more hour to post, please do wait. If not, post now. <@{todays_poster}>\nCheck react this message when done.")
+        msg = await send_routine(ad_chat, f"Now is the beginning of the acceptable ad-posting window. If you are able to wait 1 more hour to post, please do wait. If not, post now. <@{todays_poster}>\nCheck react this message when done.")
         if chance(7,3):
-            await ad_chat.send(f"Also today is a Clover Day. pls post in Clover <@1282679887580102799>")
+            await send_routine(ad_chat, f"Also today is a Clover Day. pls post in Clover <@1282679887580102799>")
         await msg.add_reaction("✅")
         remember("post_9am", msg.id)
 
@@ -5117,7 +5126,7 @@ async def personalized_recruitment_reminder(client, guild, est_time):
             for r in post_9am.reactions:
                 if str(r.emoji) == "✅" and r.count > 1:
                     return
-        msg = await ad_chat.send(f"Now is the beginning of the **preferred** ad-posting window. Please try to post in the next 8 hours. <@{todays_poster}>\nCheck react this message when done.")
+        msg = await send_routine(ad_chat, f"Now is the beginning of the **preferred** ad-posting window. Please try to post in the next 8 hours. <@{todays_poster}>\nCheck react this message when done.")
         await msg.add_reaction("✅")
         remember("post_10am", msg.id)
         
@@ -5130,7 +5139,7 @@ async def personalized_recruitment_reminder(client, guild, est_time):
                 for r in msg.reactions:
                     if str(r.emoji) == "✅" and r.count > 1:
                         return
-        msg = await ad_chat.send(f"I don't think an ad has been posted yet, this is your midday reminder <@{todays_poster}> <@&1111174586030100552>.\nCheck react this message when done.")
+        msg = await send_routine(ad_chat, f"I don't think an ad has been posted yet, this is your midday reminder <@{todays_poster}> <@&1111174586030100552>.\nCheck react this message when done.")
         await msg.add_reaction("✅")
         remember("post_2pm", msg.id)
 
@@ -5143,7 +5152,7 @@ async def personalized_recruitment_reminder(client, guild, est_time):
                 for r in msg.reactions:
                     if str(r.emoji) == "✅" and r.count > 1:
                         return
-        msg = await ad_chat.send(f"Now is the end of the **preferred** ad-posting window. Please try to post in the next 1 hours if you have not yet. <@&{1111174586030100552}>\nCheck react this message when done.")
+        msg = await send_routine(ad_chat, f"Now is the end of the **preferred** ad-posting window. Please try to post in the next 1 hours if you have not yet. <@&{1111174586030100552}>\nCheck react this message when done.")
         await msg.add_reaction("✅")
         remember("post_6pm", msg.id)
 
@@ -5156,7 +5165,7 @@ async def personalized_recruitment_reminder(client, guild, est_time):
                 for r in msg.reactions:
                     if str(r.emoji) == "✅" and r.count > 1:
                         return
-        msg = await ad_chat.send(f"Now is the end of the acceptable ad-posting window. If you have not posted yet, please do not. <@&{1111174586030100552}>\nCheck react this message when done.")
+        msg = await send_routine(ad_chat, f"Now is the end of the acceptable ad-posting window. If you have not posted yet, please do not. <@&{1111174586030100552}>\nCheck react this message when done.")
         await msg.add_reaction("✅")
         remember("post_7pm", msg.id)
         
@@ -5311,11 +5320,13 @@ async def trade(activator: Neighbor, context: Context):
                 print("🚫 BLOCKED:", msg)
                 await context.send(msg)
 async def compliance(client, guild, est_time):
+    from commands.council_recess import send_routine
     if est_time.hour == 12 and est_time.minute == 40 and est_time.weekday() == 1:
         compliance_chat_id = 1257136669660811284
         compliance = await guild.fetch_channel(compliance_chat_id)
 
-        await compliance.send(
+        await send_routine(
+            compliance,
             "Hello! <@&1257138773603647538>! I have chosen the below tasks at random to be completed this week. "
             "Please, ensure they are done, address issues, and post results here."
         )
@@ -5399,10 +5410,12 @@ async def compliance(client, guild, est_time):
 
         chosen.append(guaranteed_task)
 
-        await compliance.send(
-            f"Item 1: Assigned to <@{guaranteed_assignee}> (Please complete or get someone else to)"
+        await send_routine(
+            compliance,
+            f"Item 1: Assigned to <@{guaranteed_assignee}> (Please complete or get someone else to)",
+            display_users=guild,
         )
-        target = await compliance.send(guaranteed_task + "\n\nAdd your check reaction once complete")
+        target = await send_routine(compliance, guaranteed_task + "\n\nAdd your check reaction once complete")
         await target.add_reaction("✅")
 
         # Remaining items (keep your original behavior: random assignee each item, tasks unique)
@@ -5415,10 +5428,12 @@ async def compliance(client, guild, est_time):
 
             to_ping = random.choice(compliance_peeps)
 
-            await compliance.send(
-                f"Item {(i + 1)}: Assigned to <@{to_ping}> (Please complete or get someone else to)"
+            await send_routine(
+                compliance,
+                f"Item {(i + 1)}: Assigned to <@{to_ping}> (Please complete or get someone else to)",
+                display_users=guild,
             )
-            target = await compliance.send(choice + "\n\nAdd your check reaction once complete")
+            target = await send_routine(compliance, choice + "\n\nAdd your check reaction once complete")
             await target.add_reaction("✅")
             
 async def guests(client, guild, est_time):
@@ -10463,6 +10478,7 @@ def _carnival_inactivity_messages(members, latest_images, now):
 @command_handler.Scheduled(time="08:00", day_of_week=0, timezone="UTC",
                            desc="Monday carnival image submission inactivity review")
 async def carnival_inactivity_review(client):
+    from commands.council_recess import send_routine
     guild = client.get_guild(FF.guild)
     if guild is None:
         return
@@ -10483,11 +10499,12 @@ async def carnival_inactivity_review(client):
                 break
     now = datetime.datetime.now(datetime.timezone.utc)
     for report in _carnival_inactivity_messages(members, latest_images, now):
-        await review_channel.send(report, allowed_mentions=discord.AllowedMentions(
+        await send_routine(review_channel, report, now=now, allowed_mentions=discord.AllowedMentions(
             everyone=False, users=[discord.Object(id=member.id) for member in members if f'<@{member.id}>' in report],
             roles=[discord.Object(id=_CARNIVAL_REVIEW_ROLE_ID)], replied_user=False))
 
 
+# Election and nomination notices still notify during Council recess.
 @command_handler.Scheduled(time="12:00",day_of_month=10)
 async def election_reminder(client):
     guild = client.get_guild(FF.guild);
@@ -10519,17 +10536,18 @@ async def nomination_reminder1(client):
 
 @command_handler.Scheduled(time="12:00",day_of_week=1)
 async def commerce_reminder(client):
+    from commands.council_recess import send_routine
     guild = client.get_guild(FF.guild);
     channel = await guild.fetch_channel(1394752421820891156)
     
     if remember("commerce_reminders") == "Produce":
-        await channel.send(f"<@&1253899618719367279> hello all, this is your reminder that it's a trading week!\nRemember to log those trades! Thank you for your hard work!")
+        await send_routine(channel, f"<@&1253899618719367279> hello all, this is your reminder that it's a trading week!\nRemember to log those trades! Thank you for your hard work!")
         remember("commerce_reminders", "Trade")
     elif remember("commerce_reminders") == "Trade":
-        await channel.send(f"<@&1253899618719367279> hello all, congrats on a well-earned off week.\nSee you next week for production!")
+        await send_routine(channel, f"<@&1253899618719367279> hello all, congrats on a well-earned off week.\nSee you next week for production!")
         remember("commerce_reminders", "Off")
     else: 
-        await channel.send(f"<@&1253899618719367279> hello all, this is your reminder it's a production week!")
+        await send_routine(channel, f"<@&1253899618719367279> hello all, this is your reminder it's a production week!")
         remember("commerce_reminders", "Produce")
         
 

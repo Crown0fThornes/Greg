@@ -10,6 +10,7 @@ import re
 import sqlite3
 
 import discord
+from .council_recess import send_routine
 
 GUILD_ID = 647883751853916162
 GENERAL = 648223397205114910
@@ -177,7 +178,8 @@ async def review(client, *, now=None, path=PATH):
         guild = client.get_guild(GUILD_ID)
         if guild is None:
             return
-        start, end = previous_week(now or datetime.now(timezone.utc))
+        now = now or datetime.now(timezone.utc)
+        start, end = previous_week(now)
         key = start.date().isoformat()
         with connect(path) as db:
             saved = db.execute('SELECT content,status FROM week WHERE start=?', (key,)).fetchone()
@@ -204,7 +206,7 @@ async def review(client, *, now=None, path=PATH):
             recipients = list(dict.fromkeys(int(uid) for uid in re.findall(r'<@(\d+)>', content)))
             posted = None
             for page in pages(content):
-                posted = await target.send(page, allowed_mentions=discord.AllowedMentions(
+                posted = await send_routine(target, page, now=now, display_users=guild, allowed_mentions=discord.AllowedMentions(
                     everyone=False, roles=False, users=[discord.Object(id=uid) for uid in recipients], replied_user=False))
         except (discord.Forbidden, discord.NotFound):
             if posted is None:

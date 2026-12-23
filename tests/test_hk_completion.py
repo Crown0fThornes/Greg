@@ -57,6 +57,13 @@ class CompletionTests(unittest.IsolatedAsyncioTestCase):
         await completion_followups(self.guild,self.delivery,self.config,self.now+timedelta(days=1))
         self.channel.send.assert_awaited_once()
 
+    async def test_recess_tasks_do_not_become_overdue_after_recess(self):
+        self.message.content='[Cancelled for recess]\n**Check waitlist**'
+        await completion_followups(self.guild,self.delivery,self.config,datetime(2027,1,15,12,tzinfo=timezone.utc))
+        self.channel.send.assert_not_awaited()
+        with self.delivery.connection() as db:
+            self.assertEqual(db.execute('SELECT status FROM completion_followup').fetchone()[0],'recess')
+
     async def test_timeout_is_not_repeated(self):
         self.channel.send.side_effect=TimeoutError('uncertain')
         with self.assertLogs('commands.hk_completion',level='ERROR'):

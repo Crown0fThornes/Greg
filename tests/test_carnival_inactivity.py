@@ -3,7 +3,7 @@ import datetime
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 import asyncio
 import traceback
@@ -70,9 +70,14 @@ class ReportTests(unittest.TestCase):
 
 class ReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_latest_image_and_current_role_membership(self):
+        await self.check_dispatch(NOW, quiet=False)
+
+    async def test_recess_review_keeps_names_without_pinging_role_or_users(self):
+        await self.check_dispatch(datetime.datetime(2027, 1, 4, 16, tzinfo=datetime.timezone.utc), quiet=True)
+
+    async def check_dispatch(self, actual_now, *, quiet):
         people = [member(1), member(2), member(3)]
         people[2].roles = []
-        actual_now = datetime.datetime.now(datetime.timezone.utc)
         def message(uid, days, image):
             return NS(author=NS(id=uid), created_at=actual_now-datetime.timedelta(days=days),
                       attachments=[NS(content_type='image/png', filename='test.png')] if image else [], embeds=[])
@@ -92,10 +97,19 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                     yield person
             async def fetch_channel(self, cid):
                 return ImageChannel() if cid == 1342333687429070918 else review_channel
-        await ENV['carnival_inactivity_review'](NS(get_guild=lambda _: Guild()))
+        fixed = NS(datetime=NS(now=lambda _: actual_now), timezone=datetime.timezone)
+        with patch.dict(ENV, datetime=fixed):
+            await ENV['carnival_inactivity_review'](NS(get_guild=lambda _: Guild()))
         review_channel.send.assert_awaited_once()
         args = review_channel.send.await_args
         text = args.args[0]
+        if quiet:
+            self.assertTrue(text.startswith("[Cancelled for recess]"))
+            self.assertNotIn("<@", text)
+            self.assertIn("Carnie 1", text)
+            self.assertIn("2 weeks — consider for demotion", text)
+            self.assertEqual(args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+            return
         self.assertIn('<@1>', text)
         self.assertNotIn('<@2>', text)
         self.assertNotIn('<@3>', text)
