@@ -19,6 +19,9 @@ NEIGHBOR_ROLE = 1181330910747054211
 COUNCIL_ROLE = 648188387836166168
 LOGO_ID = 1170071779037945907
 CLAIM_CHANNEL = 1033207181857800242
+TRACK_CATEGORY = 648227515885682710
+TRACK_CHANNEL = 'farmmas-gift-distribution'
+TRACK_REACTIONS = ('1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣')
 ST = timezone(timedelta(hours=-4))
 PATH = Path(__file__).resolve().parents[1]/'data/farmmas_gifts.sqlite3'
 DEFAULTS = Path(__file__).resolve().parents[1]/'lookups/farmmas_gifts_2026.json'
@@ -31,6 +34,7 @@ Items: list exactly five prizes; each winner gets one. Repeats are fine.
 Bundle: every one of the five winners receives everything listed. Quantities are **per winner**.
 `$farmmasgifts preview 12/9` — see the public announcement without posting it.
 `$farmmasgifts status` — see all 12 days and any draw needing attention.
+`$farmmasgifts track` — create or refresh the Council distribution tracker.
 Use `12/9/2026` to specify a year. Gifts can be changed until posted.
 Posts start at 2 PM ST; draws close at 2 PM ST two days after posting.
 Saving today's gift after 2 PM starts it immediately. Unconfigured days never post placeholders.'''
@@ -342,6 +346,64 @@ async def tick(client=None, *, guild=None, store=None, now=None):
             await start(store,channel,today,now)
 
 
+def tracking_post(gift):
+    prizes = json.loads(gift['prizes'])
+    winners = json.loads(gift['winners']) if gift['winners'] else []
+    lines = [f"# Farmmas Day {gift['day']-8}: {plain(gift['title'])}"]
+    bundle = gift['mode']=='bundle'
+    if bundle:
+        lines.append("Each of the five winners gets this bundle:")
+        lines.extend(f"> {plain(prize)}" for prize in prizes)
+    for index, emoji in enumerate(TRACK_REACTIONS):
+        prize = "Full bundle" if bundle else plain(prizes[index])
+        winner = f" · <@{winners[index]}>" if index < len(winners) else ""
+        lines.append(f"{emoji} {prize}{winner}")
+    lines.extend(("", "React with the gift number **after** you hand it over. "
+                  "Greg's starter reactions don't count."))
+    return "\n".join(lines)
+
+
+async def sync_tracking(guild, store, year):
+    category = await guild.fetch_channel(TRACK_CATEGORY)
+    if not isinstance(category, discord.CategoryChannel) or category.guild.id != GUILD_ID:
+        raise ValueError('The requested Council category was not found in FF.')
+    if category.permissions_for(guild.default_role).view_channel:
+        raise ValueError('The requested category is visible to @everyone; no tracker was created.')
+    channels = [ch for ch in await guild.fetch_channels()
+                if isinstance(ch, discord.TextChannel) and ch.category_id==category.id
+                and ch.name==TRACK_CHANNEL]
+    if len(channels)>1:
+        raise ValueError('There are duplicate tracker channels; keep one before retrying.')
+    channel = channels[0] if channels else await guild.create_text_channel(
+        TRACK_CHANNEL, category=category, reason='Council Farmmas gift distribution tracker')
+    if channel.permissions_for(guild.default_role).view_channel:
+        raise ValueError('The existing tracker is visible to @everyone; no tracker posts were added.')
+    with store.connect() as db:
+        days = [dict(row) for row in db.execute(
+            'SELECT * FROM gift WHERE year=? AND start_id IS NOT NULL ORDER BY day',(year,))]
+    # Reuse the same bot posts and keep Council reactions when updating winners.
+    prefix = f'-# Farmmas tracker · {year}-12-'
+    posts = {}
+    async for message in channel.history(limit=None):
+        if message.author.id==guild.me.id and message.content.splitlines():
+            marker = message.content.splitlines()[-1]
+            if marker.startswith(prefix):
+                posts[marker] = message
+    for gift in days:
+        marker = f"{prefix}{gift['day']:02d}"
+        content = f"{tracking_post(gift)}\n{marker}"
+        message = posts.get(marker)
+        if message is None:
+            message = await channel.send(content,allowed_mentions=discord.AllowedMentions.none())
+        elif message.content!=content:
+            await message.edit(content=content,allowed_mentions=discord.AllowedMentions.none())
+        seeded = {str(reaction.emoji) for reaction in message.reactions if reaction.me}
+        for emoji in TRACK_REACTIONS:
+            if emoji not in seeded:
+                await message.add_reaction(emoji)
+    return channel, len(days)
+
+
 async def command(context, *, store=None, now=None):
     if context.guild is None or context.guild.id!=GUILD_ID:
         raise ValueError('Use this command in the FF server.')
@@ -355,6 +417,15 @@ async def command(context, *, store=None, now=None):
         return
     action,_,tail = text.partition(' ')
     action = action.lower()
+    if action=='track':
+        if tail.strip():
+            raise ValueError('Use `$farmmasgifts track` with no extra arguments.')
+        if not any(role.id==COUNCIL_ROLE for role in context.author.roles):
+            raise ValueError('Only Council can set up the gift tracker.')
+        async with lock:
+            channel, count = await sync_tracking(context.guild, store, now.astimezone(ST).year)
+        await context.send(f'{channel.mention}: {count} Farmmas days synced.')
+        return
     if action=='set':
         match = re.fullmatch(r'(\S+)\s+(items|bundle)\s+([^:\n]+):\s*(.+)',tail,re.I)
         if not match:
@@ -405,4 +476,4 @@ async def command(context, *, store=None, now=None):
         if page:
             await context.send(page,allowed_mentions=discord.AllowedMentions.none())
         return
-    raise ValueError('Use `$farmmasgifts help`, `set`, `preview`, or `status`.')
+    raise ValueError('Use `$farmmasgifts help`, `set`, `preview`, `status`, or `track`.')
