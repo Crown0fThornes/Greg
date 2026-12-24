@@ -121,3 +121,18 @@ ticket. Rank I remains read-only in other people's tickets. On startup and
 during the existing recovery pass, Greg also repairs open Rank I-owned
 tickets where the owner's permission was inherited, without overriding a
 deliberate member-level denial or changing archived tickets.
+
+## Transcripts and Rolodex
+
+New transcripts post in <#1468436748949524633>, with the member's Discord
+ID, non-notifying @ mention, username, and the transcript attached to the
+same message. If the destination is public, adds readers beyond the former
+transcript channel, or cannot accept the file, Greg leaves the ticket intact.
+Archive and deletion timing have not changed.
+
+In a suitable private channel, `$rolodex @member` also links to that member's
+current open and archived tickets and the original messages with past
+transcripts. Greg indexes existing transcript post headers and filenames
+without downloading old attachments or reposting them. Links are shown
+only if the requestor and everyone who can see the response can read the
+source channel.

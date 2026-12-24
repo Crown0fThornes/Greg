@@ -19,7 +19,7 @@ HELP = '''`$rolodex leaderboard` — Council standings (one point per historical
 **Council Rolodex** — use a user mention or numeric ID, including departed users.
 `$rolodex import test` / `import full` / `import` / `import status` / `import stop` — paced background import
 `$rolodex identity ID` — view a historical person, even without a Discord ID
-`$rolodex @user [page]` — neighborhood history, names, introduction and Council notes
+`$rolodex @user [page]` — neighborhood history, names, introduction, support tickets and Council notes
 `$rolodex note @user "text"` — add a Council note
 `$rolodex note edit ID "text" "reason"` — revise/restore a note
 `$rolodex note delete ID "reason"` — hide a note, retaining its history
@@ -286,6 +286,10 @@ async def rolodex(activator, context):
         if is_profile:
             introduction = await find_introduction(context.guild, accounts)
             lines = [line.replace('{introduction}',introduction) if line.startswith('**Link to introduction:**') else line for line in lines]
+            from ticket_transcripts import profile_links
+            support = await profile_links(context, accounts)
+            position = next((i for i, line in enumerate(lines) if line.startswith('**Name History:')), len(lines))
+            lines[position:position] = support
         sent=await send_page(context, title, lines or ['No records to review.'], page, profile=is_profile)
         if is_profile and provisional_choices:
             from .rolodex_provisional import bind

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 import re
 import shelve
@@ -5426,31 +5427,18 @@ async def transcript_support(client):
     for channel in await get_all_closed_tickets(guild):
         last=[message async for message in channel.history(limit=1)]
         if last and last[0].created_at.timestamp()+15770000<time.time():
-            await transcript(channel.id,guild)
+            try:
+                await transcript(channel.id,guild,client=client)
+            except (discord.HTTPException, ValueError):
+                logging.getLogger(__name__).warning("Leaving ticket %s intact: transcript upload failed", channel.id, exc_info=True)
+                continue
             await channel.delete()
     await cleanup_ticket_categories(guild)
 
 
-async def transcript(channel_id, guild):
-    origin_channel = await guild.fetch_channel(channel_id)
-
-    messages = []
-    # Fetch messages from the channel
-    async for message in origin_channel.history(limit=None):
-        # Format each message and append to the list
-        messages.append(f"{message.created_at} - {message.author.display_name}: {message.clean_content}")
-
-    # Save messages to a .txt file
-    transcript_file_name = f"transcript_of_{origin_channel.name}.txt"
-    with open(transcript_file_name, 'w', encoding='utf-8') as file:
-        file.write("\n".join(messages))
-
-    # Send the file to the target channel
-    target_channel = await guild.fetch_channel(1033544493728809000)
-    if target_channel:
-        await target_channel.send(file=discord.File(transcript_file_name))
-        await target_channel.send(f"An old Greg support ticket, {origin_channel.name} has been transcribed and deleted (6 months+ no activity).")
-        await target_channel.send(f"ID: {origin_channel.topic}");
+async def transcript(channel_id, guild, *, client=None):
+    from ticket_transcripts import publish
+    return await publish(guild, channel_id, client=client)
 
 # @command_handler.Loop(days = 1, desc = "On tuesdays and thursdays, a new channel called Farmerss Market appears that lets Neighbors sell crops to Greg for XP.")
 async def farmers_market_mgmt(client):
@@ -5995,7 +5983,11 @@ async def archive_support_tickets(client):
         try:
             user=await guild.fetch_member(user_id)
         except discord.NotFound:
-            await transcript(ticket.id,guild)
+            try:
+                await transcript(ticket.id,guild,client=client)
+            except (discord.HTTPException, ValueError):
+                logging.getLogger(__name__).warning("Leaving ticket %s intact: transcript upload failed", ticket.id, exc_info=True)
+                continue
             await ticket.delete()
             continue
         if ticket not in opened:
