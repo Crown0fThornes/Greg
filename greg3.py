@@ -292,15 +292,21 @@ async def on_raw_reaction_add(reaction):
     if reaction.channel_id == CHANNEL_ID_DONT_RESPOND:
         return
     
-    if reaction.member.bot:
+    if reaction.member is None or reaction.member.bot:
         return;
     if not reaction.event_type == "REACTION_ADD":
         return;
     context = Context();
     context.type = "REACTION";
     context.guild = client.get_guild(reaction.guild_id);
-    context.channel = await context.guild.fetch_channel(reaction.channel_id);
-    context.message = await context.channel.fetch_message(reaction.message_id);
+    if context.guild is None:
+        return
+    try:
+        context.channel = await context.guild.fetch_channel(reaction.channel_id)
+        context.message = await context.channel.fetch_message(reaction.message_id)
+    except discord.NotFound:
+        # A second reaction can arrive just after staff removed the queue card.
+        return
     context.author = context.message.author;
     context.user = reaction.member;
     context.ID_bundle = FF if context.guild.id == FF.guild else PHOENIX;

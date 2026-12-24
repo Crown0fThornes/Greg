@@ -164,20 +164,23 @@ async def archive_ticket(guild,ticket):
 
 # ──────── TICKET RESTORATION ────────────────────────────────────────
 
-async def restore_ticket(ticket: TextChannel, user, name, open_category, guild, rank1, mission_control):
+async def restore_ticket(ticket: TextChannel, user, name, open_category, guild, rank1, mission_control, *, start_intake=True):
     await ticket.edit(name=name, category=open_category)
     await ticket.set_permissions(guild.default_role, read_messages=False)
     await ticket.set_permissions(user, read_messages=True)
-    await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
-    await ticket.send(f"Thank you for reaching out to the Council. Your private ticket channel has been unarchived for you and is located here <@{user.id}>. Drop a message letting us know what we can help you with!")
+    if rank1 is not None:
+        await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
+    if start_intake:
+        from ticket_flow import welcome
+        await welcome(ticket, user)
+    else:
+        # Refresh the inactivity clock so the next archive sweep does not immediately undo the reopen.
+        await ticket.send("The Council reopened this ticket.")
     await mission_control.send(f"<@&{648188387836166168}> **be advised**: <@{user.id}> has reopened a support ticket at <#{ticket.id}>")
-    new_tickets = remember("new_tickets") or []
-    new_tickets.append(ticket.id);
-    remember("new_tickets", new_tickets)
 
 # ──────── OPEN TICKET LOGIC ─────────────────────────────────────────
 
-async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True):
+async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True, start_intake=True):
     target = str(user.id)
     name = user.display_name.replace(" ", "-")
 
@@ -193,13 +196,15 @@ async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True):
         if ticket.topic == target:
             if notify_existing:
                 await ticket.edit(name=name)
-                await ticket.send(f"Thank you for reaching out to the Council again. Your private ticket channel is located here <@{user.id}>. Drop a message letting us know what we can help you with!")
+                from ticket_flow import existing_welcome
+                await existing_welcome(ticket, user)
             return ticket;
 
     for ticket in await get_all_closed_tickets(guild,fresh=False):
         if ticket.topic == target:
             open_tickets_cat=await ensure_category_capacity(guild,"open",fresh=False)
-            await restore_ticket(ticket, user, name, open_tickets_cat, guild, rank1, mission_control)
+            await restore_ticket(ticket, user, name, open_tickets_cat, guild, rank1, mission_control,
+                                 start_intake=start_intake)
             return ticket;
 
     open_tickets_cat=await ensure_category_capacity(guild,"open",fresh=False)
@@ -213,12 +218,11 @@ async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True):
     ticket = await guild.create_text_channel(name=name, category=open_tickets_cat, topic=target,overwrites=overwrites)
     await ticket.set_permissions(guild.default_role, read_messages=False)
     await ticket.set_permissions(user, read_messages=True)
-    await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
-    await ticket.send(f"Thank you for reaching out to the Council via Greg for the first time! Your private ticket channel is located here <@{user.id}>. Drop a message letting us know what we can help you with!")
+    if rank1 is not None:
+        await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
+    from ticket_flow import welcome
+    await welcome(ticket, user)
     await mission_control.send(f"<@&{648188387836166168}> **be advised**: <@{user.id}> has opened a new support ticket at <#{ticket.id}>")
-    new_tickets = remember("new_tickets") or []
-    new_tickets.append(ticket.id);
-    remember("new_tickets", new_tickets)
     return ticket;
 
 async def clear_support_reaction(guild,FF,emoji,user,*,message=None):

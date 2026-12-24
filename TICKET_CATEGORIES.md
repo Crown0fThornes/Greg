@@ -75,3 +75,21 @@ logo has Greg's own seed, only his reaction is removed; human reactions stay
 available for recovery. Both logos are accepted by the live handler and the
 recovery scan throughout the year. A failure to seed the logo does not prevent
 pending requests from being processed.
+
+## Sorting and the Council queue
+
+New and user-restored tickets start with the reaction menu and ping only the
+ticket opener. Selecting a type prompts them for their details. If they write
+first, Greg lists the ticket as Uncategorized and updates the same card when
+they pick a type. Ticket types label the card; none route it to another
+channel. Greg shows a short quote from the opener's message, without pinging
+anyone in the Council queue. If quoting would widen access beyond Council and
+people who can already read that ticket, the quote stays in the ticket.
+
+The existing unresolved channel is the only queue. A startup and six-hour
+maintenance pass folds tracked legacy notices into it and removes redundant
+copies after writing or updating the canonical card. ✅ removes queue cards
+without archiving the ticket. 🔄 restores a ticket if it was archived and
+refreshes its inactivity clock; it clears the reaction from the staff member
+who placed it. Both controls are Council-only. The normal two-day inactivity
+archive and its `keep` exception are unchanged.

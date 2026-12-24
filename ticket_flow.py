@@ -1,0 +1,333 @@
+"""Ticket intake and the Council's single unresolved queue."""
+
+from collections import defaultdict
+from pathlib import Path
+import json
+import logging
+
+import discord
+
+import ticket_manager as manager
+
+QUEUE_ID = 1468425305881448634
+INTAKES = "ticket_intakes_v1"
+OPEN = "open_tickets"
+LOCATIONS = "ticket_notice_locations_v1"
+OTHER = {"prompt": "Other", "emoji": "❔"}
+UNCATEGORIZED = "Uncategorized"
+DROP_PROMPT = "Drop a message letting us know what we can help you with!"
+log = logging.getLogger(__name__)
+
+
+def choices():
+    source = Path(__file__).resolve().parent / "lookups" / "ticket_types.json"
+    return [*json.loads(source.read_text(encoding="utf-8")), OTHER]
+
+
+def member_ping(user_id):
+    return discord.AllowedMentions(users=[discord.Object(id=user_id)], roles=False,
+                                   everyone=False, replied_user=False)
+
+
+def owner_id(channel):
+    topic = getattr(channel, "topic", None)
+    return int(topic) if isinstance(topic, str) and topic.isdecimal() else None
+
+
+def bot_message(guild, message):
+    return message.author.id == guild.me.id
+
+
+def set_intake(channel_id, entry):
+    entries = manager.remember(INTAKES) or {}
+    entries[channel_id] = entry
+    manager.remember(INTAKES, entries)
+
+
+async def welcome(ticket, user):
+    options = choices()
+    lines = [f"<@{user.id}> Hi there! Do any of the following apply?"]
+    for option in options:
+        lines.append(f'{option["emoji"]} **{option["prompt"]}**.')
+        if "examples" in option:
+            lines.append(f'-# {option["examples"]}')
+    lines.append("In any case, a Council Member will be with you when available.")
+    prompt = await ticket.send("\n".join(lines), allowed_mentions=member_ping(user.id))
+    set_intake(ticket.id, {"menu_id": prompt.id})
+    for option in options:
+        try:
+            await prompt.add_reaction(option["emoji"])
+        except discord.HTTPException:
+            log.warning("Could not seed ticket option %s on %s", option["emoji"], ticket.id)
+
+
+async def existing_welcome(ticket, user):
+    entry = (manager.remember(INTAKES) or {}).get(ticket.id)
+    if entry is None:
+        return await welcome(ticket, user)
+    if not entry.get("selected") and entry.get("menu_id"):
+        url = f"https://discord.com/channels/{ticket.guild.id}/{ticket.id}/{entry['menu_id']}"
+        return await ticket.send(f"<@{user.id}> Your ticket is already open. [Choose a ticket type]({url}).",
+                                 allowed_mentions=member_ping(user.id))
+    return await ticket.send(f"<@{user.id}> Your ticket is already open.",
+                             allowed_mentions=member_ping(user.id))
+
+
+async def get_queue(guild):
+    channel = await guild.fetch_channel(QUEUE_ID)
+    if channel.permissions_for(guild.default_role).view_channel:
+        raise ValueError("The unresolved ticket queue must be private.")
+    return channel
+
+
+def safe_quote(message, queue, channel, ff):
+    # Never widen the audience beyond existing ticket readers and Council.
+    for member in queue.members:
+        if member.bot:
+            continue
+        if not (any(role.id == ff.leaders_role for role in member.roles)
+                or channel.permissions_for(member).view_channel):
+            return "[Message visible in the ticket only.]"
+    body = " ".join(message.content.split()) if message is not None else ""
+    if not body:
+        return "[Attachment only.]" if message is not None and message.attachments else "[No message preview available.]"
+    body = body[:500] + ("…" if len(body) > 500 else "")
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(body))
+
+
+def notice_text(ticket, title, quote, *, details=None):
+    heading = discord.utils.escape_markdown(title)
+    original = f" · [Original message]({details.jump_url})" if details is not None else ""
+    return (f"# {heading}\n> “{quote}”\n\n"
+            f"Unresolved ticket from <@{owner_id(ticket)}> in <#{ticket.id}>{original}\n\n"
+            "React with ✅ to resolve (keeps the ticket open); 🔄 to force reopen.")
+
+
+def remember_notice(notice, ticket_id):
+    mapping = manager.remember(OPEN) or {}
+    locations = manager.remember(LOCATIONS) or {}
+    mapping[notice.id] = ticket_id
+    locations[notice.id] = notice.channel.id
+    manager.remember(OPEN, mapping)
+    manager.remember(LOCATIONS, locations)
+
+
+async def ensure_controls(notice):
+    reactions = {str(r.emoji) for r in notice.reactions if r.me}
+    for emoji in ("✅", "🔄"):
+        if emoji not in reactions:
+            try:
+                await notice.add_reaction(emoji)
+            except discord.HTTPException:
+                log.warning("Could not seed ticket control %s on notice %s", emoji, notice.id)
+
+
+async def write_notice(queue, ticket, title, details, ff, *, notice=None):
+    quote = safe_quote(details, queue, ticket, ff)
+    content = notice_text(ticket, title, quote, details=details)
+    if notice is None:
+        notice = await queue.send(content, allowed_mentions=discord.AllowedMentions.none(),
+                                  suppress_embeds=True)
+    elif notice.content != content:
+        await notice.edit(content=content, allowed_mentions=discord.AllowedMentions.none(), suppress=True)
+    remember_notice(notice, ticket.id)
+    await ensure_controls(notice)
+    return notice
+
+
+async def on_details(context, ff):
+    guild, ticket = context.guild, context.channel
+    if (guild is None or guild.id != ff.guild or context.author.bot
+            or owner_id(ticket) != context.author.id):
+        return
+    message = context.message
+    if not message.content.strip() and not message.attachments:
+        return
+    async with manager.ticket_lock(guild):
+        entry = (manager.remember(INTAKES) or {}).get(ticket.id)
+        if entry is None:
+            pending = manager.remember("new_tickets") or []
+            if ticket.id not in pending:
+                return
+            entry = {}
+        if entry.get("details_id"):
+            return
+        queue = await get_queue(guild)
+        previous = await existing_queue_notice(queue, ticket.id)
+        notice = await write_notice(queue, ticket, entry.get("selected", UNCATEGORIZED),
+                                    message, ff, notice=previous)
+        entry.update(details_id=message.id, notice_id=notice.id)
+        set_intake(ticket.id, entry)
+        pending = manager.remember("new_tickets") or []
+        if ticket.id in pending:
+            manager.remember("new_tickets", [tid for tid in pending if tid != ticket.id])
+
+
+async def existing_queue_notice(queue, ticket_id):
+    mapping = manager.remember(OPEN) or {}
+    locations = manager.remember(LOCATIONS) or {}
+    for mid, tid in mapping.items():
+        if tid != ticket_id or locations.get(mid, QUEUE_ID) != QUEUE_ID:
+            continue
+        try:
+            return await queue.fetch_message(mid)
+        except discord.NotFound:
+            continue
+    return None
+
+
+def emoji_key(emoji):
+    value = discord.PartialEmoji.from_str(str(emoji))
+    return value.id or value.name.replace("\ufe0f", "")
+
+
+async def react_to_intake(context, ff):
+    guild, ticket, member = context.guild, context.channel, context.user
+    if guild is None or guild.id != ff.guild or owner_id(ticket) != member.id:
+        return
+    selected = next((x["prompt"] for x in choices() if emoji_key(x["emoji"]) == emoji_key(context.emoji)), None)
+    if selected is None:
+        return
+    async with manager.ticket_lock(guild):
+        entry = (manager.remember(INTAKES) or {}).get(ticket.id)
+        if not entry or entry.get("menu_id") != context.message.id or entry.get("selected"):
+            return
+        if not bot_message(guild, context.message):
+            return
+        await ticket.send(f"<@{member.id}> {DROP_PROMPT}", allowed_mentions=member_ping(member.id))
+        entry["selected"] = selected
+        set_intake(ticket.id, entry)
+        if entry.get("notice_id") not in (manager.remember(OPEN) or {}):
+            return
+        queue = await get_queue(guild)
+        try:
+            notice = await queue.fetch_message(entry["notice_id"])
+            details = await ticket.fetch_message(entry["details_id"])
+        except discord.NotFound:
+            return
+        await write_notice(queue, ticket, selected, details, ff, notice=notice)
+
+
+def old_channels():
+    return [QUEUE_ID, *(x["channel"] for x in choices() if "channel" in x)]
+
+
+async def find_notice(guild, notice_id, *, first=None):
+    locations = manager.remember(LOCATIONS) or {}
+    order = dict.fromkeys(x for x in [locations.get(notice_id), first, *old_channels()] if x)
+    for cid in order:
+        try:
+            channel = await guild.fetch_channel(cid)
+            return await channel.fetch_message(notice_id)
+        except discord.NotFound:
+            continue
+    return None
+
+
+def forget_notices(ids):
+    mapping = manager.remember(OPEN) or {}
+    locations = manager.remember(LOCATIONS) or {}
+    for notice_id in ids:
+        mapping.pop(notice_id, None)
+        locations.pop(notice_id, None)
+    manager.remember(OPEN, mapping)
+    manager.remember(LOCATIONS, locations)
+
+
+async def delete_notice(notice):
+    try:
+        await notice.delete()
+    except discord.NotFound:
+        pass
+    forget_notices([notice.id])
+
+
+async def react_to_queue(context, ff):
+    guild, actor = context.guild, context.user
+    emoji = str(context.emoji)
+    if (guild is None or guild.id != ff.guild or emoji not in ("✅", "🔄")
+            or not any(role.id == ff.leaders_role for role in actor.roles)):
+        return
+    async with manager.ticket_lock(guild):
+        mapping = manager.remember(OPEN) or {}
+        message = context.message
+        ticket_id = mapping.get(message.id)
+        if ticket_id is None or not bot_message(guild, message):
+            return
+        if emoji == "✅":
+            # Delete queue notices, never the private ticket channel.
+            # Keep the clicked card for retry if another old copy could not be removed.
+            duplicates = [mid for mid, tid in mapping.items() if tid == ticket_id and mid != message.id]
+            for mid in duplicates:
+                other = await find_notice(guild, mid, first=context.channel.id)
+                if other:
+                    await delete_notice(other)
+                else:
+                    forget_notices([mid])
+            await delete_notice(message)
+            return
+        try:
+            channel = await guild.fetch_channel(ticket_id)
+        except discord.NotFound:
+            await delete_notice(message)
+            return
+        target = owner_id(channel)
+        if target is None:
+            return
+        member = guild.get_member(target) or await guild.fetch_member(target)
+        # We already hold the ticket lock. Restore permissions without starting over.
+        await manager._open_ticket(None, member, guild, ff, notify_existing=False, start_intake=False)
+        try:
+            await message.remove_reaction(context.emoji, actor)
+        except discord.HTTPException:
+            log.warning("Ticket reopened, but Greg could not clear the Council reaction on %s", message.id)
+
+
+async def migrate_queue(guild, ff):
+    """Fold previously routed cards into the single queue without reopening tickets."""
+    async with manager.ticket_lock(guild):
+        mapping = manager.remember(OPEN) or {}
+        if not mapping:
+            return
+        locations = manager.remember(LOCATIONS) or {}
+        groups = defaultdict(list)
+        for mid, tid in mapping.items():
+            groups[tid].append(mid)
+        titles = {x["channel"]: x["prompt"] for x in choices() if "channel" in x}
+        queue = await get_queue(guild)
+        for tid, mids in groups.items():
+            if len(mids) == 1 and locations.get(mids[0]) == QUEUE_ID:
+                continue
+            try:
+                cards = []
+                for mid in mids:
+                    card = await find_notice(guild, mid, first=QUEUE_ID)
+                    if card is None:
+                        forget_notices([mid])
+                    else:
+                        cards.append(card)
+                if not cards:
+                    continue
+                ticket = await guild.fetch_channel(tid)
+                if owner_id(ticket) is None:
+                    continue
+                central = [card for card in cards if card.channel.id == QUEUE_ID]
+                routed = [card for card in cards if card.channel.id in titles]
+                original = min(cards, key=lambda x: x.id)
+                existing = max(central, key=lambda x: x.id) if central else None
+                if existing and (manager.remember(LOCATIONS) or {}).get(existing.id) == QUEUE_ID:
+                    await ensure_controls(existing)
+                    published = existing
+                else:
+                    selected = titles[max(routed, key=lambda x: x.id).channel.id] if routed else UNCATEGORIZED
+                    details = None
+                    async for message in ticket.history(limit=25, before=original.created_at):
+                        if message.author.id == owner_id(ticket) and (message.content.strip() or message.attachments):
+                            details = message
+                            break
+                    published = await write_notice(queue, ticket, selected, details, ff, notice=existing)
+                for card in cards:
+                    if card.id != published.id:
+                        await delete_notice(card)
+            except discord.HTTPException:
+                log.warning("Could not consolidate unresolved ticket %s; will retry", tid, exc_info=True)

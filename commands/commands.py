@@ -121,140 +121,26 @@ def remember(key, value=Ellipsis, delete=False):
         else:
             return db.get(key)
 
-@command_handler.Uncontested("Lets users select their own ticket type.", type="MESSAGE")
+@command_handler.Uncontested("Add ticket details to the Council queue", type="MESSAGE")
 async def ticket_type(context: Context):
-    if not context.channel.topic == str(context.author.id):
-        return
-    
-    if not len(context.content) > 10:
-        return
-    
-    new_tickets = remember("new_tickets")
-    print(new_tickets)
-    if context.channel.id in new_tickets:
-        new_tickets.remove(context.channel.id)
-        remember("new_tickets", new_tickets)
-        
-    else:
-        return
-    
-    with open("lookups/ticket_types.json", "r") as f:
-        ticket_types = json.load(f)
-        
-    res = "Hi there! Thanks for leaving a message. Do any of the following apply?\n"
-    
-    for ticket_type in ticket_types:
-        res += f"{ticket_type["emoji"]} **{ticket_type["prompt"]}**.\n"
-        if "examples" in ticket_type: 
-            res += f"-# {ticket_type["examples"]}\n"
-    
-    res += "In any case, a Council Member will be with you when available."
-    
-    target_context = Context(await context.send(res));
-    
-    def key(ctx):
-        return ctx.user.id == context.author.id
-    
-    ResponseRequest(sort_ticket, "ticket_type", type="REACTION",activation_context=context,response_context=target_context,timeout=time.time()+1200,key=key)
-    
-    for ticket_type in ticket_types:
-        await target_context.react(ticket_type["emoji"])
-    
-    channel = await context.guild.fetch_channel(1468425305881448634)
-    ping = FF.leaders_role
-    target_context = Context(await channel.send(f"**Unresolved ticket from <@{context.author.id}> here: <#{context.channel.id}>**\n\nReact with ✅ to resolve; 🔄 to force reopen"))
-    await target_context.react("✅")
-    await target_context.react("🔄")
+    from ticket_flow import on_details
+    await on_details(context, FF)
 
-    open_tickets = remember("open_tickets") or {} #pull open_tickets list from db, or create new list if doesn't exist yet
-    open_tickets[target_context.message.id] = context.channel.id #append new item
-    remember("open_tickets", open_tickets) #push new list to db
-     
-async def sort_ticket(activator: Neighbor, context: Context, response: ResponsePackage):
-        with open("lookups/ticket_types.json", "r") as f:
-            ticket_types = json.load(f)
-        
-        chosen_type = None;
-        for ticket_type in ticket_types:
-            if str(response.content) == ticket_type["emoji"]:
-                chosen_type = ticket_type
-                await response.response_context.message.edit(content=f"Got it, you're interested in {chosen_type["prompt"]}! I'll let the Council know.")
-                await response.response_context.message.clear_reactions()
-                break
-        else:
-            return
-        
-        if chosen_type == "Other":
-            return
-        
-        channel = await context.guild.fetch_channel(chosen_type["channel"])
-        ping = chosen_type["ping"]
-        target_context = Context(await channel.send(f"**{channel.name} -- unresolved ticket from <@{activator.ID}> here: <#{context.channel.id}>**\n\n<@&{ping}> react with ✅ to resolve; 🔄 to force reopen"))
-        await target_context.react("✅")
-        await target_context.react("🔄")
-        
-        open_tickets = remember("open_tickets") or {}
-        open_tickets[target_context.message.id] = context.channel.id;
-        remember("open_tickets", open_tickets)
-        
-        
-        
-@command_handler.Uncontested(type="REACTION", desc="Resolve or reopen support tickets")
-async def resolve_tickets(context: Context):
-    if not str(context.emoji) == "✅":
-        return
-    
-    open_tickets = remember("open_tickets") or {}
-    
-    if context.message.id in open_tickets:
-        ticket_to_resolve = open_tickets[context.message.id]
-        del open_tickets[context.message.id]
-    else:
-        return
-    
-    await context.message.delete();
-    
-    to_delete = []
-    for message_id, channel_id in open_tickets.items():
-        if channel_id == ticket_to_resolve:
-            to_delete.append(message_id)
-            
-    with open("lookups/ticket_types.json", "r") as f:
-        ticket_types = json.load(f)
-            
-    for message_id in to_delete:
-        for ticket_type in ticket_types:
-            cur_channel = await context.guild.fetch_channel(ticket_type["channel"])
-            try:
-                message = await cur_channel.fetch_message(message_id)
-                await message.delete()
-            except:
-                pass
-        del open_tickets[message_id]
-            
-    remember("open_tickets", open_tickets)
-    
-@command_handler.Uncontested(type="REACTION",desc="Force reopen tickets with reaction")
-async def force_reopen_ticket(context: Context):
-    if not str(context.emoji) == "🔄":
-        return
 
-    
-    open_tickets = remember("open_tickets") or {}
-    
-    if context.message.id in open_tickets:
-        ticket_to_reopen = open_tickets[context.message.id]
-    else:
-        return
-    
-    channel = await context.guild.fetch_channel(ticket_to_reopen);
-    user = await context.guild.fetch_member(int(channel.topic))
-    
-    await context.message.remove_reaction(context.emoji, user)
-    
-    from ticket_manager import open_ticket 
+@command_handler.Uncontested(type="REACTION", desc="Select a ticket type or act on the Council ticket queue")
+async def ticket_reactions(context: Context):
+    from ticket_flow import react_to_intake, react_to_queue
+    await react_to_intake(context, FF)
+    await react_to_queue(context, FF)
 
-    return await open_ticket(None, user, context.guild, FF);
+
+@command_handler.Loop(hours=6, desc="Consolidate existing unresolved Council ticket notices")
+async def consolidate_ticket_queue(client):
+    from ticket_flow import migrate_queue
+    guild = client.get_guild(FF.guild)
+    if guild is not None:
+        await migrate_queue(guild, FF)
+
 
 _ab_race_lock = asyncio.Lock()
 _AB_RACE_CHANNEL_ID = 1203772906497380472
