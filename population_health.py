@@ -54,6 +54,15 @@ class Population:
         return TIERS[5]
 
 
+def community_tier(rows: Iterable[Population]) -> tuple[str, str]:
+    """Round the mean of the five ordinal tiers, with equal weight per neighborhood."""
+    rows = tuple(rows)
+    if len(rows) != len(TARGETS) or {row.name.strip().casefold() for row in rows} != TARGETS.keys():
+        raise ValueError("Community status requires all five neighborhoods")
+    total = sum(TIERS.index(row.tier) for row in rows)
+    return TIERS[(2 * total + len(rows)) // (2 * len(rows))]
+
+
 def format_review(populations: Iterable[Population], *, logos: Mapping[str, str] | None = None) -> str:
     rows = tuple(populations)
     if not rows:
@@ -66,6 +75,9 @@ def format_review(populations: Iterable[Population], *, logos: Mapping[str, str]
         logo = f"{logos[row.name]} " if logos and row.name in logos else ""
         waiting = f" + {row.waitlisted} waitlisted" if row.waitlisted else ""
         lines.append(f"{logo}**{row.name}:** {emoji} {tier} ({row.members}/{row.target} members{waiting})")
+    if {row.name.strip().casefold() for row in rows} == TARGETS.keys():
+        emoji, tier = community_tier(rows)
+        lines.extend(["", f"**Community Population Health Status:** {emoji} {tier}"])
     message = "\n".join(lines)
     if len(message) > 2000:
         raise ValueError("Population review exceeds Discord's message length limit")

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from command_handler import AccessType, Command, Scheduled
 from commands import population_health_report as report
 from commands.neighborhood_space import BY_ALIAS, HEALTH_NEIGHBORHOODS, collect_space
-from population_health import Population, format_review, post_population_review
+from population_health import Population, community_tier, format_review, post_population_review
 
 
 class PopulationTests(unittest.TestCase):
@@ -40,7 +40,19 @@ class PopulationTests(unittest.TestCase):
             "**Junior:** 🔵 Thriving (30/30 members + 5 waitlisted)",
             "**Garden:** 🟡 Healthy (28/30 members)",
             "**Carnival:** 🟣 Overbearing Demand (25/25 members + 7 waitlisted)",
+            "",
+            "**Community Population Health Status:** 🟢 Ideal",
         ]))
+
+    def test_community_averages_tiers_equally_not_raw_member_counts(self):
+        rows = [Population("Pro", 0, 0), Population("Main", 29, 0),
+                Population("Junior", 28, 0), Population("Garden", 28, 0),
+                Population("Carnival", 25, 0)]
+        self.assertEqual(community_tier(rows), ("🟡", "Healthy"))
+        rows[0] = Population("Pro", 23, 0)
+        self.assertEqual(community_tier(rows), ("🟡", "Healthy"))
+        with self.assertRaisesRegex(ValueError, "all five"):
+            community_tier(rows[:-1])
 
     def test_invalid_snapshot(self):
         with self.assertRaises(ValueError):

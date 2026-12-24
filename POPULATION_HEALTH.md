@@ -13,3 +13,7 @@ target, with no waitlist the status is Healthy; waitlists of 1–3, 4–6, and 7
 are Ideal, Thriving, and Overbearing Demand respectively. The physical cap
 is still 30. Counts come from the same live Discord roles, Junior adjustment,
 and estimated waitlist message counts as `$space`.
+
+The last line is a community status, not a headcount or an occupancy total.
+Greg weights each of the five neighborhood tiers equally in tier order from
+Critical to Overbearing Demand, then rounds their mean to the nearest tier.
