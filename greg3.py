@@ -109,6 +109,8 @@ async def on_ready():
     for guild in client.guilds:
         for member in guild.members:
             get_rolodex().observe_member(member)
+    if RUN_AUTO_COMMANDS and reaction_roles_enabled() and not repair_reaction_roles.is_running():
+        repair_reaction_roles.start()
     if not manage_timed_commands.is_running():
         manage_timed_commands.start();
     if not manage_scheduled_commands.is_running():
@@ -267,6 +269,8 @@ async def on_message(message):
         sync(commands);
         await message.channel.send("Done! Modules synced");
     
+    from commands.reaction_roles import reaction_roles
+    reaction_roles.invalidate(getattr(message.guild, "id", None), message.channel.id)
     if message.author.bot:
         if message.guild is not None and message.channel.id != CHANNEL_ID_DONT_RESPOND:
             await commands.hype_announcement_reactions(message)
@@ -296,6 +300,9 @@ async def on_raw_reaction_add(reaction):
         return;
     if not reaction.event_type == "REACTION_ADD":
         return;
+    if RUN_AUTO_COMMANDS and reaction_roles_enabled():
+        from commands.reaction_roles import reaction_roles
+        await reaction_roles.on_reaction(reaction)
     context = Context();
     context.type = "REACTION";
     context.guild = client.get_guild(reaction.guild_id);
@@ -487,6 +494,36 @@ async def on_message_delete(message):
     except:
         print("Error with delete!");
     
+@client.event
+async def on_raw_message_edit(payload):
+    from commands.reaction_roles import reaction_roles
+    reaction_roles.invalidate(payload.guild_id, payload.channel_id)
+
+
+@client.event
+async def on_raw_message_delete(payload):
+    from commands.reaction_roles import reaction_roles
+    reaction_roles.invalidate(payload.guild_id, payload.channel_id)
+
+
+@client.event
+async def on_raw_bulk_message_delete(payload):
+    from commands.reaction_roles import reaction_roles
+    reaction_roles.invalidate(payload.guild_id, payload.channel_id)
+
+
+def reaction_roles_enabled():
+    from commands.reaction_roles import CONFIG_CHANNEL_ID, PANEL_CHANNEL_ID
+    return CHANNEL_ID_DONT_RESPOND not in (CONFIG_CHANNEL_ID, PANEL_CHANNEL_ID)
+
+
+@tasks.loop(minutes=15)
+async def repair_reaction_roles():
+    if RUN_AUTO_COMMANDS and reaction_roles_enabled():
+        from commands.reaction_roles import run_repair
+        await run_repair(client)
+
+
 @tasks.loop(minutes=1)
 async def manage_scheduled_commands():
     print("scheduler")
