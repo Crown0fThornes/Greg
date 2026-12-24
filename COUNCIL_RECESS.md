@@ -18,7 +18,8 @@ The usual assigned-ad sequence resumes on the first day back, with no backlog.
 
 Use `commands.council_recess.send_routine` for new automatic reminders to
 Council, Council ranks, Neighborhood Council groups, and committees.
-Keep constitutional election/nomination notices, urgent ticket flows,
+Keep constitutional election/nomination notices, unresolved-ticket reminders,
+other urgent ticket flows,
 ordinary Neighbor-facing announcements and personal reminders out of this
 routine path. This change does not alter Discord roles or notification
 settings, and does not edit already-posted messages.

@@ -1,13 +1,11 @@
-"""Notify only the Council Members role about aging unresolved tickets."""
+"""Send one targeted reminder per unresolved ticket on its anniversaries."""
 
-from collections import defaultdict
 from datetime import datetime, timezone
 import logging
 
 import discord
 
-from commands.council_recess import in_recess, send_routine
-from ticket_flow import FIRST_NOTICE, OPEN, QUEUE_ID, RESOLVED, assignees
+from ticket_flow import INTAKES, OPEN, QUEUE_ID, RESOLVED, assignees
 import ticket_manager as manager
 
 PROGRESS = "ticket_reminder_progress_v1"
@@ -21,22 +19,28 @@ async def remind(guild, ff, *, now=None):
     now = now or datetime.now(timezone.utc)
     async with manager.ticket_lock(guild):
         resolved = manager.remember(RESOLVED) or {}
-        first = manager.remember(FIRST_NOTICE) or {}
-        active = {}
-        for notice_id, ticket_id in (manager.remember(OPEN) or {}).items():
-            if notice_id not in resolved:
-                active[ticket_id] = min(active.get(ticket_id, notice_id), notice_id)
+        intakes = manager.remember(INTAKES) or {}
+        active = {
+            ticket_id for notice_id, ticket_id in (manager.remember(OPEN) or {}).items()
+            if notice_id not in resolved
+        }
         previous = manager.remember(PROGRESS) or {}
         progress = {tid: value for tid, value in previous.items() if tid in active}
         due = []
-        for ticket_id, oldest in active.items():
-            anchor = min(oldest, first.get(ticket_id, oldest))
+        for ticket_id in active:
+            # The intake menu is sent when the ticket opens or starts a fresh intake
+            # after reopening. Older tickets without a menu use channel creation.
+            anchor = intakes.get(ticket_id, {}).get("menu_id") or ticket_id
             days = (now - discord.utils.snowflake_time(anchor)).days
+            if days < 3:
+                continue
             stage = days // 3
-            # A new intake after resolution has its own anchor and starts at day 0.
             old = progress.get(ticket_id)
-            if stage > 0 and (not old or old[0] != anchor or stage > old[1]):
-                due.append((ticket_id, anchor, stage, days))
+            # Old versions tracked the first queue card, which can be later than
+            # this opening. Do not repeat a recorded milestone from this intake.
+            if old and old[0] >= anchor and old[1] >= stage:
+                continue
+            due.append((ticket_id, anchor, stage, days))
         if progress != previous:
             manager.remember(PROGRESS, progress)
         if not due:
@@ -50,9 +54,7 @@ async def remind(guild, ff, *, now=None):
         if not channel.permissions_for(role).view_channel:
             log.warning("Cannot send ticket reminders: Council cannot see the ticket log")
             return
-        quiet = in_recess(now)
         can_ping_role = role.mentionable or channel.permissions_for(guild.me).mention_everyone
-        eligible = defaultdict(list)
         verified_members = {}
         for row in sorted(due, key=lambda item: (-item[3], item[0])):
             ticket_id, anchor, stage, _ = row
@@ -81,45 +83,40 @@ async def remind(guild, ff, *, now=None):
             except discord.HTTPException:
                 log.warning("Could not verify assignees for %s; will retry without pinging Council", ticket_id)
                 continue
-            if not recipients and not quiet and not can_ping_role:
+            if not recipients and not can_ping_role:
                 log.warning("Cannot ping the Council Members role in the ticket log")
                 continue
-            eligible[tuple(recipients)].append(row)
-
-        for recipients, rows in eligible.items():
-            # Keep the ping and ticket links below Discord's message length limit.
-            pages = []
-            for row in rows:
-                if not pages or len(pages[-1]) == 15:
-                    pages.append([])
-                pages[-1].append(row)
-            for group in pages:
-                previous = progress.copy()
-                for ticket_id, anchor, stage, _ in group:
-                    progress[ticket_id] = (anchor, stage)
-                # Keep the claim if Discord's outcome is uncertain, so restarts don't re-ping.
+            # Each due ticket has its own message. Reserve the milestone before
+            # sending so an ambiguous delivery does not cause a repeat ping.
+            previous_milestone = progress.get(ticket_id)
+            progress[ticket_id] = (anchor, stage)
+            manager.remember(PROGRESS, progress)
+            recipients = sorted(set(recipients))
+            if len(recipients) > 75:
+                log.warning("Too many assignees to mention in one ticket reminder: %s", ticket_id)
+                recipients = recipients[:75]
+            ping = " ".join(f"<@{uid}>" for uid in recipients) if recipients else f"<@&{role.id}>"
+            allowed = discord.AllowedMentions(
+                everyone=False,
+                users=[discord.Object(id=uid) for uid in recipients] if recipients else False,
+                roles=False if recipients else [role],
+                replied_user=False,
+            )
+            milestone = stage * 3
+            age = f" (now {days} days unresolved)" if days != milestone else ""
+            content = (f"{ping} Day {milestone} reminder for <#{ticket_id}>{age}.\n"
+                       f"Review or mark it resolved in <#{QUEUE_ID}>.")
+            try:
+                await channel.send(content, allowed_mentions=allowed)
+            except (discord.Forbidden, discord.NotFound):
+                if previous_milestone is None:
+                    progress.pop(ticket_id, None)
+                else:
+                    progress[ticket_id] = previous_milestone
                 manager.remember(PROGRESS, progress)
-                recipient_groups = [recipients[i:i+35] for i in range(0, len(recipients), 35)] or [()]
-                posted = False
-                try:
-                    for subset in recipient_groups:
-                        ping = " ".join(f"<@{uid}>" for uid in subset) if subset else f"<@&{role.id}>"
-                        users = [discord.Object(id=uid) for uid in subset] if subset else False
-                        allowed = discord.AllowedMentions(everyone=False, users=users,
-                                                          roles=False if subset else [role], replied_user=False)
-                        lines = [f"{ping} Unresolved ticket reminder",
-                                 *(f"• <#{tid}>: {days} days unresolved" for tid, _, _, days in group),
-                                 f"Review or mark resolved in <#{QUEUE_ID}>."]
-                        await send_routine(channel, "\n".join(lines), now=now, allowed_mentions=allowed)
-                        posted = True
-                except (discord.Forbidden, discord.NotFound):
-                    if not posted:
-                        manager.remember(PROGRESS, previous)
-                    log.warning("Discord rejected a ticket reminder; will retry", exc_info=True)
-                    return
-                except Exception:
-                    log.exception("Ticket reminder delivery is uncertain; not repeating this milestone")
-                    return
+                log.warning("Discord rejected ticket reminder %s; will retry", ticket_id)
+            except Exception:
+                log.exception("Ticket reminder delivery is uncertain; not repeating this milestone")
 
 
 async def run(client, ff, *, now=None):

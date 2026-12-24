@@ -36,7 +36,7 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
     def seed(self, ticket, *, start=None, serial=0):
         mid = discord.utils.time_snowflake(start or self.start) + serial
         self.state.setdefault(flow.OPEN, {})[mid] = ticket
-        self.state.setdefault(flow.FIRST_NOTICE, {})[ticket] = mid
+        self.state.setdefault(flow.INTAKES, {}).setdefault(ticket, {"menu_id": mid})
         return mid
 
     async def test_reminds_once_each_three_days_with_council_role_and_both_links(self):
@@ -49,7 +49,7 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r.id for r in sent.kwargs["allowed_mentions"].roles], [self.role.id])
         self.assertFalse(sent.kwargs["allowed_mentions"].users)
         self.assertFalse(sent.kwargs["allowed_mentions"].everyone)
-        self.assertIn("<#432>: 9 days unresolved", sent.args[0])
+        self.assertIn("Day 9 reminder for <#432>", sent.args[0])
         self.assertIn(f"<#{flow.QUEUE_ID}>", sent.args[0])
 
     async def test_assignment_targets_only_the_assignees_for_each_ticket(self):
@@ -68,18 +68,63 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
             for other in {432,433,434} - {tid}:
                 self.assertNotIn(f"<#{other}>", call.args[0])
 
-    async def test_recess_is_silent_and_resolution_stops_followups(self):
+    async def test_recess_pings_only_assignees_and_resolution_stops_followups(self):
         self.seed(432, start=self.start.replace(month=1, day=2))
         self.state[flow.ASSIGNMENTS] = {432: [21, 22]}
         await reminders.remind(self.guild, self.ff, now=self.start.replace(month=1, day=6))
         sent = self.log.send.await_args
-        self.assertTrue(sent.args[0].startswith("[Cancelled for recess]"))
-        self.assertNotIn("<@", sent.args[0])
-        self.assertEqual(sent.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+        self.assertTrue(sent.args[0].startswith("<@21> <@22> Day 3 reminder for <#432>"))
+        self.assertIn("4 days unresolved", sent.args[0])
+        allowed = sent.kwargs["allowed_mentions"]
+        self.assertEqual([user.id for user in allowed.users], [21, 22])
+        self.assertFalse(allowed.roles)
+        self.assertFalse(allowed.everyone)
         notice = next(iter(self.state[flow.OPEN]))
         flow.queue_resolution(self.state[flow.OPEN].copy(), 432, NS(id=notice, channel=NS(id=flow.QUEUE_ID)))
         await reminders.remind(self.guild, self.ff, now=self.start.replace(month=1, day=9))
         self.log.send.assert_awaited_once()
+
+    async def test_recess_pings_council_when_unassigned_without_replaying_milestones(self):
+        anchor = self.seed(432, start=self.start.replace(month=1, day=2))
+        self.state[reminders.PROGRESS] = {432: (anchor, 1)}
+        for day, sends in ((5, 0), (7, 0), (9, 1), (10, 1), (11, 2)):
+            # On Jan 9 the ticket is 7 days old, so the still-due day-6 reminder fires.
+            await reminders.remind(self.guild, self.ff, now=self.start.replace(month=1, day=day))
+            self.assertEqual(self.log.send.await_count, sends)
+        first = self.log.send.await_args_list[0]
+        self.assertIn("7 days unresolved", first.args[0])
+        self.assertTrue(first.args[0].startswith(f"<@&{self.role.id}> Day 6 reminder for <#432>"))
+        self.assertEqual([r.id for r in first.kwargs["allowed_mentions"].roles], [self.role.id])
+        self.assertFalse(first.kwargs["allowed_mentions"].everyone)
+
+    async def test_multiple_tickets_for_same_audience_get_separate_posts(self):
+        self.seed(432)
+        self.seed(433, serial=1)
+        await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=3, hours=1))
+        self.assertEqual(self.log.send.await_count, 2)
+        posts = [call.args[0] for call in self.log.send.await_args_list]
+        self.assertIn("Day 3 reminder for <#432>", posts[0])
+        self.assertNotIn("<#433>", posts[0])
+        self.assertIn("Day 3 reminder for <#433>", posts[1])
+        self.assertNotIn("<#432>", posts[1])
+
+    async def test_legacy_ticket_uses_channel_opening_instead_of_late_queue_card(self):
+        ticket = discord.utils.time_snowflake(self.start)
+        self.seed(ticket, start=self.start + timedelta(days=1))
+        self.state[flow.INTAKES].pop(ticket)
+        await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=3))
+        self.log.send.assert_awaited_once()
+        self.assertIn(f"Day 3 reminder for <#{ticket}>", self.log.send.await_args.args[0])
+
+    async def test_new_intake_restarts_milestones(self):
+        anchor = self.seed(432)
+        self.state[reminders.PROGRESS] = {432: (anchor, 4)}
+        reopened = self.start + timedelta(days=15)
+        self.state[flow.INTAKES][432]["menu_id"] = discord.utils.time_snowflake(reopened)
+        await reminders.remind(self.guild, self.ff, now=reopened + timedelta(days=1))
+        self.log.send.assert_not_awaited()
+        await reminders.remind(self.guild, self.ff, now=reopened + timedelta(days=3))
+        self.assertIn("Day 3 reminder for <#432>", self.log.send.await_args.args[0])
 
     async def test_legacy_duplicates_do_not_ping_twice_and_catchup_only_sends_latest(self):
         self.seed(432)
@@ -87,7 +132,7 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
         await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=9))
         self.log.send.assert_awaited_once()
         self.assertEqual(self.log.send.await_args.args[0].count("<#432>"), 1)
-        self.assertIn("9 days unresolved", self.log.send.await_args.args[0])
+        self.assertIn("Day 9 reminder for <#432>", self.log.send.await_args.args[0])
         await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=10))
         self.log.send.assert_awaited_once()
 
