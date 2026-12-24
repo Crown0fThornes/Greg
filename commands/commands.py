@@ -4974,8 +4974,33 @@ async def recruitmentbaseline(activator: Neighbor, context: Context):
 
 
 async def personalized_recruitment_reminder(client, guild, est_time):
-    from commands.council_recess import send_routine
+    from commands.council_recess import SERVER_TIME, in_recess, send_routine
+
+    # The scheduler already shifted the wall clock, but left its UTC tzinfo.
+    server_now = est_time.replace(tzinfo=SERVER_TIME)
+    today = server_now.date().isoformat()
+    during_recess = in_recess(server_now)
+    prior_day = remember("post_recruitment_day")
+    if prior_day != today:
+        if prior_day is not None or est_time.hour < 9 or during_recess:
+            for key in ("post_9am", "post_10am", "post_2pm", "post_6pm", "post_7pm"):
+                remember(key, None)
+        remember("post_recruitment_day", today)
+
     ad_chat_id = 792497521259315200
+    if during_recess:
+        bookends = {
+            10: "The preferred ad-posting window is now open. Posting is optional during recess.",
+            18: "The preferred ad-posting window is now closed. No ad is required during recess.",
+        }
+        if est_time.minute == 0 and est_time.hour in bookends:
+            key = f"recess_recruitment_window_{est_time.hour}"
+            if remember(key) != today:
+                ad_chat = await guild.fetch_channel(ad_chat_id)
+                await send_routine(ad_chat, bookends[est_time.hour], now=server_now)
+                remember(key, today)
+        return
+
     ad_chat = await guild.fetch_channel(ad_chat_id)
     
     days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -4988,10 +5013,6 @@ async def personalized_recruitment_reminder(client, guild, est_time):
     for line in latest_pin.split("\n"):
         if line.startswith(day_name):
             todays_poster = parse_mention(line)
-    
-    if est_time.hour < 9:
-        for k in ["post_9am", "post_10am", "post_2pm", "post_6pm", "post_7pm"]:
-            remember(k, None)
     
     if todays_poster is None:
         return  # can't do anything without a poster

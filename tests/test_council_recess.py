@@ -69,6 +69,57 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertNotIn("allowed_mentions", sent.kwargs)
 
+    async def test_daily_ad_reminders_become_two_quiet_bookends_in_recess(self):
+        jobs = load_jobs("personalized_recruitment_reminder")
+        state = {"post_9am": 123, "post_10am": 456}
+
+        def remember(key, value=Ellipsis):
+            if value is not Ellipsis:
+                state[key] = value
+            return state.get(key)
+
+        jobs.update(remember=remember)
+        channel = SimpleNamespace(send=AsyncMock(), pins=AsyncMock())
+        guild = SimpleNamespace(fetch_channel=AsyncMock(return_value=channel))
+        for hour, minute in [(9, 0), (10, 0), (10, 0), (10, 10), (14, 0), (18, 0), (18, 0), (19, 0)]:
+            # set_time historically shifts the wall time but preserves UTC tzinfo.
+            instant = datetime(2027, 1, 14, hour, minute, tzinfo=timezone.utc)
+            await jobs["personalized_recruitment_reminder"](None, guild, instant)
+        self.assertEqual(guild.fetch_channel.await_count, 2)
+        channel.pins.assert_not_awaited()
+        self.assertEqual(channel.send.await_count, 2)
+        posts = [call.args[0] for call in channel.send.await_args_list]
+        self.assertEqual(posts, [
+            "[Cancelled for recess]\nThe preferred ad-posting window is now open. Posting is optional during recess.",
+            "[Cancelled for recess]\nThe preferred ad-posting window is now closed. No ad is required during recess.",
+        ])
+        for call in channel.send.await_args_list:
+            self.assertEqual(call.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+        self.assertIsNone(state["post_9am"])
+        self.assertIsNone(state["post_10am"])
+
+    async def test_regular_ad_sequence_resumes_after_recess_even_after_morning_restart(self):
+        jobs = load_jobs("personalized_recruitment_reminder")
+        state = {"post_recruitment_day": "2027-01-14", "post_9am": 123}
+
+        def remember(key, value=Ellipsis):
+            if value is not Ellipsis:
+                state[key] = value
+            return state.get(key)
+
+        jobs.update(remember=remember, chance=lambda *_: False, parse_mention=lambda _: 789)
+        reminder = SimpleNamespace(id=987, add_reaction=AsyncMock())
+        channel = SimpleNamespace(send=AsyncMock(return_value=reminder),
+                                  pins=AsyncMock(return_value=[SimpleNamespace(content="Friday: <@789>")]))
+        guild = SimpleNamespace(fetch_channel=AsyncMock(return_value=channel))
+        instant = datetime(2027, 1, 15, 9, 10, tzinfo=timezone.utc)
+        with patch.object(recess, "datetime", SimpleNamespace(now=lambda _: instant.replace(tzinfo=recess.SERVER_TIME))):
+            await jobs["personalized_recruitment_reminder"](None, guild, instant)
+        self.assertEqual(state["post_9am"], 987)
+        reminder.add_reaction.assert_awaited_once_with("✅")
+        self.assertIn("<@789>", channel.send.await_args.args[0])
+        self.assertNotIn(recess.PREFIX, channel.send.await_args.args[0])
+
     async def test_required_election_unchanged(self):
         jobs = load_jobs("election_reminder1")
         channel = SimpleNamespace(send=AsyncMock())

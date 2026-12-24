@@ -11,6 +11,11 @@ not sent during recess; a task posted with the recess prefix does not get an
 overdue follow-up, including after recess. Prior tasks with a follow-up due
 during recess get a silent follow-up.
 
+The daily assigned-ad sequence is replaced during recess by two quiet
+window markers at 10 a.m. and 6 p.m. server time. These say posting is
+optional, have no pings or checkmark prompts, and do not trigger follow-ups.
+The usual assigned-ad sequence resumes on the first day back, with no backlog.
+
 Use `commands.council_recess.send_routine` for new automatic reminders to
 Council, Council ranks, Neighborhood Council groups, and committees.
 Keep constitutional election/nomination notices, urgent ticket flows,
