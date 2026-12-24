@@ -46,18 +46,30 @@ class PopulationTests(unittest.TestCase):
             "**Garden:** 🟡 Normal (28/30 members)",
             "**Carnival:** 🟣 High Demand (25/25 members + 7 waitlisted)",
             "",
-            "**Community Population Health Status:** 🟢 Healthy",
+            "**Overall FF Status:** 🟢 Healthy",
         ]))
 
-    def test_community_averages_tiers_equally_not_raw_member_counts(self):
-        rows = [Population("Pro", 0, 0), Population("Main", 29, 0),
-                Population("Junior", 28, 0), Population("Garden", 28, 0),
-                Population("Carnival", 25, 0)]
-        self.assertEqual(community_tier(rows), ("🟡", "Normal"))
-        rows[0] = Population("Pro", 23, 0)
-        self.assertEqual(community_tier(rows), ("🟡", "Normal"))
+    def test_community_applies_scaled_cutoffs_to_combined_population(self):
+        fixed = [Population("Pro", 29, 0), Population("Main", 29, 0),
+                 Population("Junior", 30, 0), Population("Garden", 25, 0)]
+        for members, waitlisted, tier in [
+            (0, 0, "Critical"), (1, 0, "Unhealthy"),
+            (15, 0, "Unhealthy"), (15, 1, "Normal"),
+            (30, 0, "Normal"), (30, 1, "Healthy"),
+            (30, 15, "Healthy"), (30, 16, "Thriving"),
+            (30, 30, "Thriving"), (30, 31, "High Demand"),
+        ]:
+            with self.subTest(members=members, waitlisted=waitlisted):
+                rows = fixed + [Population("Carnival", members, waitlisted)]
+                self.assertEqual(community_tier(rows)[1], tier)
         with self.assertRaisesRegex(ValueError, "all five"):
-            community_tier(rows[:-1])
+            community_tier(fixed)
+
+    def test_live_snapshot_has_normal_overall_status_without_numbers(self):
+        rows = [Population("Pro", 27, 0), Population("Main", 30, 0),
+                Population("Junior", 28, 1), Population("Garden", 28, 0),
+                Population("Carnival", 17, 0)]
+        self.assertEqual(format_review(rows).splitlines()[-1], "**Overall FF Status:** 🟡 Normal")
 
     def test_invalid_snapshot(self):
         with self.assertRaises(ValueError):

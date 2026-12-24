@@ -42,26 +42,30 @@ class Population:
     @property
     def tier(self):
         delta = self.members + self.waitlisted - self.target
-        if delta <= -6:
-            return TIERS[0]
-        if delta <= -3:
-            return TIERS[1]
-        if delta <= 0:
-            return TIERS[2]
-        if delta <= 3:
-            return TIERS[3]
-        if delta <= 6:
-            return TIERS[4]
-        return TIERS[5]
+        return _tier_for_delta(delta)
+
+
+def _tier_for_delta(delta: int, *, scale: int = 1) -> tuple[str, str]:
+    if delta <= -6 * scale:
+        return TIERS[0]
+    if delta <= -3 * scale:
+        return TIERS[1]
+    if delta <= 0:
+        return TIERS[2]
+    if delta <= 3 * scale:
+        return TIERS[3]
+    if delta <= 6 * scale:
+        return TIERS[4]
+    return TIERS[5]
 
 
 def community_tier(rows: Iterable[Population]) -> tuple[str, str]:
-    """Round the mean of the five ordinal tiers, with equal weight per neighborhood."""
+    """Apply the shared tier cutoffs to the combined population and target."""
     rows = tuple(rows)
     if len(rows) != len(TARGETS) or {row.name.strip().casefold() for row in rows} != TARGETS.keys():
         raise ValueError("Community status requires all five neighborhoods")
-    total = sum(TIERS.index(row.tier) for row in rows)
-    return TIERS[(2 * total + len(rows)) // (2 * len(rows))]
+    delta = sum(row.members + row.waitlisted - row.target for row in rows)
+    return _tier_for_delta(delta, scale=len(rows))
 
 
 def format_review(populations: Iterable[Population], *, logos: Mapping[str, str] | None = None) -> str:
@@ -78,7 +82,7 @@ def format_review(populations: Iterable[Population], *, logos: Mapping[str, str]
         lines.append(f"{logo}**{row.name}:** {emoji} {tier} ({row.members}/{row.target} members{waiting})")
     if {row.name.strip().casefold() for row in rows} == TARGETS.keys():
         emoji, tier = community_tier(rows)
-        lines.extend(["", f"**Community Population Health Status:** {emoji} {tier}"])
+        lines.extend(["", f"**Overall FF Status:** {emoji} {tier}"])
     message = "\n".join(lines)
     if len(message) > 2000:
         raise ValueError("Population review exceeds Discord's message length limit")

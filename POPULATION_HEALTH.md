@@ -16,6 +16,7 @@ more above is High Demand. The physical cap
 is still 30. Counts come from the same live Discord roles, Junior adjustment,
 and estimated waitlist message counts as `$space`.
 
-The last line is a community status, not a headcount or an occupancy total.
-Greg weights each of the five neighborhood tiers equally in tier order from
-Critical to High Demand, then rounds their mean to the nearest tier.
+The final line, **Overall FF Status**, compares all current and waitlisted
+members to the sum of the five targets. The tier cutoffs are the neighborhood
+cutoffs multiplied by five. Only the resulting tier is shown on this line,
+not the combined counts.
