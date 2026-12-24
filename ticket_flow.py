@@ -13,6 +13,7 @@ QUEUE_ID = 1468425305881448634
 INTAKES = "ticket_intakes_v1"
 OPEN = "open_tickets"
 LOCATIONS = "ticket_notice_locations_v1"
+RESOLVED = "ticket_notice_cleanup_v1"
 OTHER = {"prompt": "Other", "emoji": "❔"}
 UNCATEGORIZED = "Uncategorized"
 DROP_PROMPT = "Drop a message letting us know what we can help you with!"
@@ -242,6 +243,35 @@ async def delete_notice(notice):
     forget_notices([notice.id])
 
 
+
+def queue_resolution(mapping, ticket_id, clicked):
+    """Persist the decision before deleting any Discord messages."""
+    locations = manager.remember(LOCATIONS) or {}
+    pending = manager.remember(RESOLVED) or {}
+    ids = [mid for mid, tid in mapping.items() if tid == ticket_id]
+    for mid in ids:
+        pending[mid] = clicked.channel.id if mid == clicked.id else locations.get(mid)
+    manager.remember(RESOLVED, pending)
+    forget_notices(ids)
+    return ids
+
+
+async def cleanup_resolved(guild, mid, *, clicked=None):
+    pending = manager.remember(RESOLVED) or {}
+    if mid not in pending:
+        return
+    try:
+        notice = clicked if clicked is not None else await find_notice(guild, mid, first=pending[mid])
+        if notice is not None:
+            await delete_notice(notice)
+        else:
+            forget_notices([mid])
+    except discord.HTTPException:
+        log.warning("Could not delete resolved ticket notice %s; will retry", mid, exc_info=True)
+        return
+    pending.pop(mid, None)
+    manager.remember(RESOLVED, pending)
+
 async def react_to_queue(context, ff):
     guild, actor = context.guild, context.user
     emoji = str(context.emoji)
@@ -251,20 +281,22 @@ async def react_to_queue(context, ff):
     async with manager.ticket_lock(guild):
         mapping = manager.remember(OPEN) or {}
         message = context.message
+        if not bot_message(guild, message):
+            return
+        if message.id in (manager.remember(RESOLVED) or {}):
+            if emoji == "✅":
+                await cleanup_resolved(guild, message.id, clicked=message)
+            return
         ticket_id = mapping.get(message.id)
-        if ticket_id is None or not bot_message(guild, message):
+        if ticket_id is None:
             return
         if emoji == "✅":
-            # Delete queue notices, never the private ticket channel.
-            # Keep the clicked card for retry if another old copy could not be removed.
-            duplicates = [mid for mid, tid in mapping.items() if tid == ticket_id and mid != message.id]
-            for mid in duplicates:
-                other = await find_notice(guild, mid, first=context.channel.id)
-                if other:
-                    await delete_notice(other)
-                else:
-                    forget_notices([mid])
-            await delete_notice(message)
+            # Remove the clicked post first. Legacy copies must never block it.
+            ids = queue_resolution(mapping, ticket_id, message)
+            await cleanup_resolved(guild, message.id, clicked=message)
+            for mid in ids:
+                if mid != message.id:
+                    await cleanup_resolved(guild, mid)
             return
         try:
             channel = await guild.fetch_channel(ticket_id)
@@ -286,7 +318,11 @@ async def react_to_queue(context, ff):
 async def migrate_queue(guild, ff):
     """Fold previously routed cards into the single queue without reopening tickets."""
     async with manager.ticket_lock(guild):
-        mapping = manager.remember(OPEN) or {}
+        for mid in list(manager.remember(RESOLVED) or {}):
+            await cleanup_resolved(guild, mid)
+        resolved = manager.remember(RESOLVED) or {}
+        mapping = {mid: tid for mid, tid in (manager.remember(OPEN) or {}).items()
+                   if mid not in resolved}
         if not mapping:
             return
         locations = manager.remember(LOCATIONS) or {}

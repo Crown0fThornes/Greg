@@ -105,6 +105,40 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         self.ticket.delete.assert_not_awaited()
         self.assertFalse(self.state[flow.OPEN])
 
+    async def test_stale_duplicate_does_not_block_deleting_clicked_notice(self):
+        flow.remember_notice(self.card, self.ticket.id)
+        legacy = NS(id=1546995419639185408)
+        old = self.msg(15, legacy, self.bot)
+        flow.remember_notice(old, self.ticket.id)
+        response = NS(status=403, reason="Forbidden")
+        error = discord.Forbidden(response, "Missing permissions")
+        ctx = self.ctx(self.card, member=self.council, emoji="✅")
+        with patch.object(flow, "find_notice", new=AsyncMock(side_effect=error)):
+            with self.assertLogs("ticket_flow", level="WARNING"):
+                await flow.react_to_queue(ctx, self.ff)
+        self.card.delete.assert_awaited_once()
+        self.ticket.delete.assert_not_awaited()
+        self.assertFalse(self.state[flow.OPEN])
+        self.assertEqual(self.state[flow.RESOLVED], {15: legacy.id})
+        with patch.object(flow, "find_notice", new=AsyncMock(return_value=old)):
+            await flow.migrate_queue(self.guild, self.ff)
+        old.delete.assert_awaited_once()
+        self.assertFalse(self.state[flow.RESOLVED])
+        self.queue.send.assert_not_awaited()
+
+    async def test_resolve_retries_transient_discord_delete_failure(self):
+        flow.remember_notice(self.card, self.ticket.id)
+        response = NS(status=503, reason="Unavailable")
+        self.card.delete.side_effect = [discord.HTTPException(response, "Retry later"), None]
+        ctx = self.ctx(self.card, member=self.council, emoji="✅")
+        with self.assertLogs("ticket_flow", level="WARNING"):
+            await flow.react_to_queue(ctx, self.ff)
+        self.assertIn(self.card.id, self.state[flow.RESOLVED])
+        await flow.react_to_queue(ctx, self.ff)
+        self.assertEqual(self.card.delete.await_count, 2)
+        self.assertFalse(self.state[flow.RESOLVED])
+        self.ticket.delete.assert_not_awaited()
+
     async def test_force_reopen_uses_owner_but_removes_the_reactors_reaction(self):
         flow.remember_notice(self.card, self.ticket.id)
         with patch.object(manager, "_open_ticket", new=AsyncMock()) as opening:
