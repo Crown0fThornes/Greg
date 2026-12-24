@@ -87,7 +87,13 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
         self.client.get_guild.assert_not_called()
         self.channel.send.assert_not_awaited()
 
-    async def test_sunday_reviews_and_manual_on_demand_use_same_compact_format(self):
+    async def test_sunday_reviews_and_manual_on_demand_attach_the_legend_to_the_report(self):
+        uploads = []
+
+        async def capture_attachment(message, *, file, allowed_mentions):
+            uploads.append((file.filename, file.fp.read()))
+
+        self.channel.send.side_effect = capture_attachment
         self.assertIn("health", Command.available_commands)
         self.assertEqual(Scheduled.available_commands["weekly_population_health"].day_of_week, 6)
         self.assertEqual(str(Scheduled.available_commands["weekly_population_health"].time), "18:00:00")
@@ -100,6 +106,10 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
              patch.object(report, "report_logos", return_value=logos):
             await report.post_weekly(self.client, now=datetime(2027,1,17,22,tzinfo=timezone.utc))
         self.assertEqual(self.channel.send.await_count, 2)
+        legend_bytes = report.LEGEND_PATH.read_bytes()
+        self.assertTrue(legend_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(uploads, [("population-health-legend.png", legend_bytes)] * 2)
+        self.assertTrue(all(call.kwargs["file"].fp.closed for call in self.channel.send.await_args_list))
         self.assertEqual(self.channel.send.await_args_list[0].args, self.channel.send.await_args_list[1].args)
         self.assertIn("<:farmmas_ffp_logo:1170071905089368075> **Pro:** 🟢 Healthy (29/29 members + 2 waitlisted)",
                       self.channel.send.await_args.args[0])

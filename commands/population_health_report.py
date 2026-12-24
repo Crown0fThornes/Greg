@@ -1,6 +1,7 @@
 """Manual and weekly publication of Greg's neighborhood population review."""
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 import discord
 
@@ -9,6 +10,9 @@ from commands.council_recess import in_recess
 from commands.neighborhood_space import HEALTH_NEIGHBORHOODS, collect_space
 from id_bundle import FF
 from population_health import Population, post_population_review
+
+
+LEGEND_PATH = Path(__file__).resolve().parents[1] / "population-health-legend.png"
 
 
 async def live_population(guild):
@@ -27,7 +31,11 @@ def report_logos():
 
 async def publish(guild, channel):
     async def send(message):
-        return await channel.send(message, allowed_mentions=discord.AllowedMentions.none())
+        legend = discord.File(LEGEND_PATH)
+        try:
+            return await channel.send(message, file=legend, allowed_mentions=discord.AllowedMentions.none())
+        finally:
+            legend.close()
     await post_population_review(lambda: live_population(guild), send, logos=report_logos())
 
 

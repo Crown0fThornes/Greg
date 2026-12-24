@@ -4,7 +4,8 @@ In a private Council channel, use `$health` for a live status report at any
 time, including during recess. The automatic report uses Council's bot
 channel at 6 p.m. Sunday server time (fixed UTC−04:00). It does not post at
 all during recess. Both routes use the same compact report format and the
-same seasonal logos Greg already uses elsewhere.
+same seasonal logos Greg already uses elsewhere. Both attach the tier legend
+to the same message.
 
 The five operational targets are Pro 29, Main 29, Junior 30, Garden 30, and
 Carnival 25. Greg adds current and waitlisted members, then compares that
