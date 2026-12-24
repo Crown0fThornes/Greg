@@ -5,7 +5,7 @@ import logging
 
 import discord
 
-from ticket_flow import INTAKES, OPEN, QUEUE_ID, RESOLVED, assignees
+from ticket_flow import FIRST_NOTICE, INTAKES, OPEN, QUEUE_ID, RESOLVED, assignees
 import ticket_manager as manager
 
 PROGRESS = "ticket_reminder_progress_v1"
@@ -20,24 +20,26 @@ async def remind(guild, ff, *, now=None):
     async with manager.ticket_lock(guild):
         resolved = manager.remember(RESOLVED) or {}
         intakes = manager.remember(INTAKES) or {}
-        active = {
-            ticket_id for notice_id, ticket_id in (manager.remember(OPEN) or {}).items()
-            if notice_id not in resolved
-        }
+        first_notices = manager.remember(FIRST_NOTICE) or {}
+        active = {}
+        for notice_id, ticket_id in (manager.remember(OPEN) or {}).items():
+            if notice_id not in resolved:
+                active[ticket_id] = min(active.get(ticket_id, notice_id), notice_id)
         previous = manager.remember(PROGRESS) or {}
         progress = {tid: value for tid, value in previous.items() if tid in active}
         due = []
-        for ticket_id in active:
-            # The intake menu is sent when the ticket opens or starts a fresh intake
-            # after reopening. Older tickets without a menu use channel creation.
-            anchor = intakes.get(ticket_id, {}).get("menu_id") or ticket_id
+        for ticket_id, notice_id in active.items():
+            # Use the original unresolved card, even if migration re-posted it.
+            # If a fresh intake reused an existing card, its new details reset
+            # the clock. A Discord channel can outlive any number of tickets.
+            anchor = max(first_notices.get(ticket_id) or notice_id,
+                         intakes.get(ticket_id, {}).get("details_id") or 0)
             days = (now - discord.utils.snowflake_time(anchor)).days
             if days < 3:
                 continue
             stage = days // 3
             old = progress.get(ticket_id)
-            # Old versions tracked the first queue card, which can be later than
-            # this opening. Do not repeat a recorded milestone from this intake.
+            # Ignore progress from an older ticket in the same Discord channel.
             if old and old[0] >= anchor and old[1] >= stage:
                 continue
             due.append((ticket_id, anchor, stage, days))

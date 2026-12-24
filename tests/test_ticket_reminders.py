@@ -108,20 +108,33 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Day 3 reminder for <#433>", posts[1])
         self.assertNotIn("<#432>", posts[1])
 
-    async def test_legacy_ticket_uses_channel_opening_instead_of_late_queue_card(self):
-        ticket = discord.utils.time_snowflake(self.start)
-        self.seed(ticket, start=self.start + timedelta(days=1))
+    async def test_legacy_ticket_in_old_channel_waits_for_three_days_unresolved(self):
+        ticket = discord.utils.time_snowflake(self.start - timedelta(days=952))
+        self.seed(ticket)
         self.state[flow.INTAKES].pop(ticket)
+        self.state[reminders.PROGRESS] = {ticket: (ticket, 317)}
+        await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=2))
+        self.log.send.assert_not_awaited()
         await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=3))
         self.log.send.assert_awaited_once()
         self.assertIn(f"Day 3 reminder for <#{ticket}>", self.log.send.await_args.args[0])
 
-    async def test_new_intake_restarts_milestones(self):
+    async def test_migrating_a_queue_card_preserves_original_unresolved_clock(self):
+        self.seed(432, start=self.start + timedelta(days=5))
+        self.state[flow.FIRST_NOTICE] = {432: discord.utils.time_snowflake(self.start)}
+        await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=6))
+        self.assertIn("Day 6 reminder for <#432>", self.log.send.await_args.args[0])
+
+    async def test_new_details_on_reused_card_restart_milestones(self):
         anchor = self.seed(432)
+        self.state[flow.FIRST_NOTICE] = {432: anchor}
         self.state[reminders.PROGRESS] = {432: (anchor, 4)}
         reopened = self.start + timedelta(days=15)
-        self.state[flow.INTAKES][432]["menu_id"] = discord.utils.time_snowflake(reopened)
-        await reminders.remind(self.guild, self.ff, now=reopened + timedelta(days=1))
+        self.state[flow.INTAKES][432] = {
+            "menu_id": discord.utils.time_snowflake(reopened - timedelta(days=1)),
+            "details_id": discord.utils.time_snowflake(reopened),
+        }
+        await reminders.remind(self.guild, self.ff, now=reopened + timedelta(days=2))
         self.log.send.assert_not_awaited()
         await reminders.remind(self.guild, self.ff, now=reopened + timedelta(days=3))
         self.assertIn("Day 3 reminder for <#432>", self.log.send.await_args.args[0])
