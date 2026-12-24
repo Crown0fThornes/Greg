@@ -8,6 +8,7 @@ charset-normalizer==3.4.4
 discord.py==2.6.4
 emoji==2.16.0
 frozenlist==1.8.0
+google-auth>=2.40,<3
 idna==3.11
 multidict==6.7.0
 pillow==12.1.0

@@ -111,6 +111,8 @@ async def on_ready():
             get_rolodex().observe_member(member)
     if RUN_AUTO_COMMANDS and reaction_roles_enabled() and not repair_reaction_roles.is_running():
         repair_reaction_roles.start()
+    if RUN_AUTO_COMMANDS and not council_calendar_announcements.is_running():
+        council_calendar_announcements.start()
     if not manage_timed_commands.is_running():
         manage_timed_commands.start();
     if not manage_scheduled_commands.is_running():
@@ -523,6 +525,13 @@ async def repair_reaction_roles():
     if RUN_AUTO_COMMANDS and reaction_roles_enabled():
         from commands.reaction_roles import run_repair
         await run_repair(client)
+
+
+@tasks.loop(minutes=5)
+async def council_calendar_announcements():
+    if RUN_AUTO_COMMANDS:
+        from commands.council_calendar_announcements import run
+        await run(client)
 
 
 @tasks.loop(minutes=1)
