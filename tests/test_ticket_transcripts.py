@@ -1,4 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -93,6 +96,59 @@ class TicketTranscriptTests(unittest.IsolatedAsyncioTestCase):
             await transcripts.publish(self.guild, ORIGIN)
         self.origin.history.assert_not_called()
         self.target.send.assert_not_awaited()
+
+    async def test_monthly_cleanup_only_deletes_old_verified_files(self):
+        now = datetime(2027, 2, 23, tzinfo=timezone.utc)
+        old = (now - timedelta(days=40)).timestamp()
+        fresh = (now - timedelta(days=10)).timestamp()
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name, timestamp in (("verified", old), ("different", old), ("missing", old),
+                                    ("fresh", fresh), ("member-upload", old)):
+                path = folder / f"transcript_of_{name}.txt"
+                path.write_bytes(b"ticket")
+                os.utime(path, (timestamp, timestamp))
+            unrelated = folder / "important.txt"
+            unrelated.write_bytes(b"ticket")
+            link = folder / "transcript_of_link.txt"
+            link.symlink_to(unrelated)
+
+            def archived(name, body, author=self.me):
+                attachment = NS(filename=f"transcript_of_{name}.txt", size=len(body),
+                                read=AsyncMock(return_value=body))
+                return NS(author=author, attachments=[attachment])
+
+            posted = [archived("verified", b"ticket"), archived("different", b"wrong!"),
+                      archived("fresh", b"ticket"), archived("link", b"ticket"),
+                      archived("member-upload", b"ticket", author=self.staff)]
+            self.old.history.side_effect = lambda **_: iterate(posted)
+            self.assertEqual(await transcripts.cleanup_legacy_files(self.guild, directory=folder, now=now), 1)
+            self.assertFalse((folder / "transcript_of_verified.txt").exists())
+            for name in ("different", "missing", "fresh", "member-upload", "link"):
+                self.assertTrue((folder / f"transcript_of_{name}.txt").exists())
+            self.assertTrue(unrelated.exists())
+            self.assertEqual(await transcripts.cleanup_legacy_files(self.guild, directory=folder, now=now), 0)
+            self.old.history.assert_called_once()
+            self.assertEqual(await transcripts.cleanup_legacy_files(
+                self.guild, directory=folder, now=now + timedelta(days=31)), 1)
+            self.assertFalse((folder / "transcript_of_fresh.txt").exists())
+
+    async def test_failed_attachment_download_keeps_file_and_allows_retry(self):
+        now = datetime(2027, 2, 23, tzinfo=timezone.utc)
+        old = (now - timedelta(days=40)).timestamp()
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder / "transcript_of_test.txt"
+            path.write_bytes(b"one")
+            os.utime(path, (old, old))
+            error = discord.HTTPException(NS(status=503, reason="Service unavailable"), "Retry")
+            attachment = NS(filename=path.name, size=3, read=AsyncMock(side_effect=[error, b"one"]))
+            self.old.history.side_effect = lambda **_: iterate([NS(author=self.me, attachments=[attachment])])
+            with self.assertRaises(discord.HTTPException):
+                await transcripts.cleanup_legacy_files(self.guild, directory=folder, now=now)
+            self.assertTrue(path.exists())
+            self.assertNotIn(transcripts.LEGACY_CLEANUP_MONTH, self.data)
+            self.assertEqual(await transcripts.cleanup_legacy_files(self.guild, directory=folder, now=now), 1)
 
     async def test_rolodex_links_original_legacy_attachment_and_open_and_archived_tickets(self):
         file_message = self.msg(1, "", "transcript_of_old-farm.txt")

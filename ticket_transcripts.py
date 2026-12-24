@@ -1,9 +1,13 @@
 """Private support transcript publishing and metadata-only Rolodex links."""
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import logging
+import os
+from pathlib import Path
 import re
+import stat
 
 import discord
 
@@ -14,12 +18,16 @@ DESTINATION_ID = 1468436748949524633
 LEGACY_ID = 1033544493728809000
 PUBLISHED = "ticket_transcripts_published_v1"
 HISTORY = "ticket_transcript_history_v1"
+LEGACY_CLEANUP_MONTH = "ticket_transcript_local_cleanup_month_v1"
+LEGACY_FILE = re.compile(r"transcript_of_[^/\\]+\.txt")
+MAX_LEGACY_FILE_SIZE = 25 * 1024 * 1024
 LEGACY_SUMMARY = re.compile(r"An old Greg support ticket, (.+) has been transcribed and deleted \(6 months\+ no activity\)\.")
 LEGACY_OWNER = re.compile(r"ID: ([0-9]{17,20})")
 NEW_HEADER = re.compile(r"Ticket transcript for <@([0-9]{17,20})>\nID: \1\nUsername: [^\n]+\nTicket channel ID: ([0-9]{17,20})")
 log = logging.getLogger(__name__)
 _publish_lock = asyncio.Lock()
 _history_lock = asyncio.Lock()
+_cleanup_lock = asyncio.Lock()
 
 
 class UnsafeTranscriptDestination(ValueError):
@@ -112,6 +120,79 @@ async def publish(guild, origin_id, *, client=None):
         sent[origin_id] = message.id
         manager.remember(PUBLISHED, sent)
         return message
+
+
+def _file_identity(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+async def cleanup_legacy_files(guild, *, directory=None, now=None):
+    """Remove only old local copies verified against Greg's private archive."""
+    if guild.id != FF.guild:
+        return 0
+    now = now or datetime.now(timezone.utc)
+    month = (now.year, now.month)
+    cutoff = (now - timedelta(days=30)).timestamp()
+    directory = Path.cwd() if directory is None else Path(directory)
+    async with _cleanup_lock:
+        if manager.remember(LEGACY_CLEANUP_MONTH) == month:
+            return 0
+        pending = {}
+        for path in directory.glob("transcript_of_*.txt"):
+            if not LEGACY_FILE.fullmatch(path.name):
+                continue
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if (stat.S_ISREG(info.st_mode) and info.st_mtime <= cutoff
+                    and info.st_size <= MAX_LEGACY_FILE_SIZE):
+                pending[path.name] = (path, info)
+        removed = 0
+        if pending:
+            archive = await guild.fetch_channel(LEGACY_ID)
+            if not private(guild, archive):
+                return 0
+            async for message in archive.history(limit=None):
+                if message.author.id != guild.me.id:
+                    continue
+                for attachment in message.attachments:
+                    candidate = pending.get(attachment.filename)
+                    if candidate is None:
+                        continue
+                    path, info = candidate
+                    if attachment.size != info.st_size:
+                        continue
+                    try:
+                        uploaded = await attachment.read()
+                    except discord.NotFound:
+                        continue
+                    try:
+                        expected = _file_identity(info)
+                        if _file_identity(path.lstat()) != expected:
+                            continue
+                        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                                     | getattr(os, "O_NONBLOCK", 0))
+                        with os.fdopen(fd, "rb") as local:
+                            if (_file_identity(os.fstat(local.fileno())) != expected
+                                    or local.read(info.st_size + 1) != uploaded):
+                                continue
+                        # Do not remove a file replaced while we checked its upload.
+                        if _file_identity(path.lstat()) != expected:
+                            continue
+                        path.unlink()
+                    except FileNotFoundError:
+                        pending.pop(attachment.filename)
+                        continue
+                    pending.pop(attachment.filename)
+                    removed += 1
+                if not pending:
+                    break
+        manager.remember(LEGACY_CLEANUP_MONTH, month)
+        if removed:
+            log.info("Removed %d verified legacy transcript copies", removed)
+        return removed
 
 
 async def _index(guild, channel):
