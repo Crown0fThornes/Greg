@@ -14,7 +14,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.users={uid:NS(id=uid,bot=False,display_name=f'User {uid}') for uid in (1,2)}
         self.message=NS(reactions=[],remove_reaction=AsyncMock(),add_reaction=AsyncMock())
         self.channel=NS(fetch_message=AsyncMock(return_value=self.message))
-        self.guild=NS(id=1,fetch_channel=AsyncMock(return_value=self.channel),
+        self.guild=NS(id=1,fetch_channel=AsyncMock(return_value=self.channel),get_role=lambda _:None,
                       get_member=lambda uid:self.users.get(uid),fetch_member=AsyncMock())
         self.client=NS(get_guild=lambda gid:self.guild)
 

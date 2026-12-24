@@ -107,3 +107,9 @@ themselves, and remove their reaction to unassign. A ticket can have more
 than one assignee. A reminder pings only its assigned Council members, or
 the Council Members role if it has no current Council assignees. Assignment
 updates the card without pinging anyone.
+
+Ticket owners get a member-specific permission to write in their own open
+ticket. Rank I remains read-only in other people's tickets. On startup and
+during the existing recovery pass, Greg also repairs open Rank I-owned
+tickets where the owner's permission was inherited, without overriding a
+deliberate member-level denial or changing archived tickets.

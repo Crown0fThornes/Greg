@@ -30,6 +30,7 @@ LEGACY_CLOSED=[BASE_CLOSED,1183992886820343869,1201914070027219016,1224193594353
 _locks={}
 _unknown_channel_types=set()
 SUPPORT_MESSAGE_ID=1033540464441303200
+RANK_ONE_ROLE_ID=1205232195703144488
 FF_LOGO='<:ff_logo:1111011971953872976>'
 FARMMAS_FF_LOGO='<:farmmas_ff_logo:1170071779037945907>'
 _recovery_lock=asyncio.Lock()
@@ -164,10 +165,51 @@ async def archive_ticket(guild,ticket):
 
 # ──────── TICKET RESTORATION ────────────────────────────────────────
 
+def owner_overwrite(overwrite):
+    """Let the opener write in their own ticket without changing the Rank I role."""
+    rights = copy.copy(overwrite)
+    rights.view_channel = True
+    if rights.send_messages is None:
+        rights.send_messages = True
+    return rights
+
+
+async def repair_owner_posting(ticket, member, rank_one):
+    if rank_one is None or rank_one not in member.roles or ticket.topic != str(member.id):
+        return
+    rights = ticket.overwrites_for(member)
+    if (rights.view_channel is True and rights.send_messages is None
+            and not ticket.permissions_for(member).send_messages):
+        # Do not undo an explicit member-level deny or grant access to another ticket.
+        await ticket.set_permissions(member, overwrite=owner_overwrite(rights),
+                                     reason="Allow this Rank I ticket opener to reply in their own ticket")
+
+
+async def repair_open_rank_one_tickets(guild):
+    rank_one = guild.get_role(RANK_ONE_ROLE_ID)
+    if rank_one is None:
+        return
+    async with ticket_lock(guild):
+        categories, channels = await category_snapshot(guild, "open", fresh=False)
+        open_ids = {category.id for category in categories}
+        for ticket in channels:
+            if not isinstance(ticket, TextChannel) or ticket.category_id not in open_ids:
+                continue
+            if not isinstance(ticket.topic, str) or not ticket.topic.isdecimal():
+                continue
+            member = guild.get_member(int(ticket.topic))
+            if member is None:
+                continue
+            try:
+                await repair_owner_posting(ticket, member, rank_one)
+            except discord.HTTPException:
+                logging.getLogger(__name__).warning("Could not repair opener permissions in ticket %s", ticket.id)
+
+
 async def restore_ticket(ticket: TextChannel, user, name, open_category, guild, rank1, mission_control, *, start_intake=True):
     await ticket.edit(name=name, category=open_category)
     await ticket.set_permissions(guild.default_role, read_messages=False)
-    await ticket.set_permissions(user, read_messages=True)
+    await ticket.set_permissions(user, overwrite=owner_overwrite(ticket.overwrites_for(user)))
     if rank1 is not None:
         await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
     if start_intake:
@@ -188,12 +230,13 @@ async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True, start_in
     open_categories,all_channels=await category_snapshot(guild,"open",fresh=False)
     open_ids={category.id for category in open_categories}
     mission_control = await guild.fetch_channel(FF.mission_control_channel)
-    rank1 = guild.get_role(1205232195703144488)
+    rank1 = guild.get_role(RANK_ONE_ROLE_ID)
 
     for ticket in all_channels:
         if not isinstance(ticket,TextChannel) or ticket.category_id not in open_ids:
             continue
         if ticket.topic == target:
+            await repair_owner_posting(ticket, user, rank1)
             if notify_existing:
                 await ticket.edit(name=name)
                 from ticket_flow import existing_welcome
@@ -212,12 +255,9 @@ async def _open_ticket(emoji, user, guild, FF, *, notify_existing=True, start_in
     everyone=copy.copy(overwrites.get(guild.default_role,discord.PermissionOverwrite()))
     everyone.view_channel=False
     overwrites[guild.default_role]=everyone
-    user_access=copy.copy(overwrites.get(user,discord.PermissionOverwrite()))
-    user_access.view_channel=True
-    overwrites[user]=user_access
+    overwrites[user] = owner_overwrite(overwrites.get(user, discord.PermissionOverwrite()))
     ticket = await guild.create_text_channel(name=name, category=open_tickets_cat, topic=target,overwrites=overwrites)
     await ticket.set_permissions(guild.default_role, read_messages=False)
-    await ticket.set_permissions(user, read_messages=True)
     if rank1 is not None:
         await ticket.set_permissions(rank1, read_messages=True, send_messages=False)
     from ticket_flow import welcome
@@ -261,6 +301,10 @@ async def recover_support_requests(client,FF,*,logo=FF_LOGO):
     if guild is None:
         return
     async with _recovery_lock:
+        try:
+            await repair_open_rank_one_tickets(guild)
+        except discord.HTTPException:
+            logging.getLogger(__name__).warning("Could not check Rank I owner permissions; continuing ticket recovery")
         channel=await guild.fetch_channel(FF.support_request_channel)
         message=await channel.fetch_message(SUPPORT_MESSAGE_ID)
         try:

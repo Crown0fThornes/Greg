@@ -176,12 +176,16 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_force_restore_refreshes_inactivity_without_new_intake(self):
         self.ticket.set_permissions = AsyncMock()
+        self.ticket.overwrites_for = Mock(return_value=discord.PermissionOverwrite(view_channel=False))
         mission = NS(send=AsyncMock())
         destination = NS(id=manager.BASE_OPEN)
+        rank_one = NS(id=7)
         await manager.restore_ticket(self.ticket, self.owner, "ticket", destination, self.guild,
-                                     NS(id=7), mission, start_intake=False)
+                                     rank_one, mission, start_intake=False)
         self.ticket.edit.assert_awaited_once_with(name="ticket", category=destination)
-        self.ticket.set_permissions.assert_any_await(self.owner, read_messages=True)
+        self.ticket.set_permissions.assert_any_await(
+            self.owner, overwrite=discord.PermissionOverwrite(view_channel=True, send_messages=True))
+        self.ticket.set_permissions.assert_any_await(rank_one, read_messages=True, send_messages=False)
         self.ticket.send.assert_awaited_once_with("The Council reopened this ticket.")
         self.assertNotIn(flow.INTAKES, self.state)
 
