@@ -12,8 +12,8 @@ Carnival 25. Greg adds current and waitlisted members, then compares that
 total to the neighborhood's target. Six or more below is Critical, three to
 five below is Unhealthy, and at target or one to two below is Normal. A total
 of one to three above is Healthy, four to six above is Thriving, and seven or
-more above is High Demand. The physical cap
-is still 30. Counts come from the same live Discord roles, Junior adjustment,
+more above is High Demand. Both top tiers use a purple indicator; High
+Demand also has an asterisk. The physical cap is still 30. Counts come from the same live Discord roles, Junior adjustment,
 and estimated waitlist message counts as `$space`.
 
 The final line, **Overall FF Status**, compares all current and waitlisted
