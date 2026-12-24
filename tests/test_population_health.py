@@ -13,16 +13,21 @@ class PopulationTests(unittest.TestCase):
     def test_neighborhood_specific_boundaries(self):
         for name, target in (("Pro",29), ("Main",29), ("Junior",30), ("Garden",30), ("Carnival",25)):
             for members, waitlisted, tier in [
-                (target-6, 99, "Critical"), (target-5, 0, "Unhealthy"),
-                (target-3, 3, "Unhealthy"), (target-2, 0, "Healthy"),
-                (target-1, 7, "Healthy"), (target, 0, "Healthy"),
-                (target, 1, "Ideal"), (target, 3, "Ideal"), (target, 4, "Thriving"),
-                (target, 6, "Thriving"), (target, 7, "Overbearing Demand"),
+                (target-7, 1, "Critical"), (target-6, 1, "Unhealthy"), (target-5, 0, "Unhealthy"),
+                (target-3, 0, "Unhealthy"), (target-3, 3, "Normal"), (target-2, 0, "Normal"),
+                (target-1, 7, "Thriving"), (target, 0, "Normal"),
+                (target, 1, "Healthy"), (target, 3, "Healthy"), (target, 4, "Thriving"),
+                (target, 6, "Thriving"), (target, 7, "High Demand"),
             ]:
                 with self.subTest(name=name, members=members, waitlisted=waitlisted):
                     row = Population(name, members, waitlisted)
                     self.assertEqual(row.target, target)
                     self.assertEqual(row.tier[1], tier)
+
+    def test_members_and_waitlist_count_equally_toward_the_tier(self):
+        self.assertEqual(Population("Carnival", 30, 0).tier[1], "Thriving")
+        self.assertEqual(Population("Carnival", 25, 5).tier[1], "Thriving")
+        self.assertEqual(Population("Carnival", 30, 2).tier[1], "High Demand")
         self.assertEqual(Population("Pro", 30, 4).tier[1], "Thriving")
 
     def test_bad_counts(self):
@@ -36,21 +41,21 @@ class PopulationTests(unittest.TestCase):
         self.assertEqual(format_review(rows, logos={"Pro": "<:ffp_logo:123>", "Main": "<:ff_logo:124>"}), "\n".join([
             "# Population Health Status Report",
             "<:ffp_logo:123> **Pro:** 🔴 Critical (22/29 members)",
-            "<:ff_logo:124> **Main:** 🟢 Ideal (29/29 members + 3 waitlisted)",
+            "<:ff_logo:124> **Main:** 🟢 Healthy (29/29 members + 3 waitlisted)",
             "**Junior:** 🔵 Thriving (30/30 members + 5 waitlisted)",
-            "**Garden:** 🟡 Healthy (28/30 members)",
-            "**Carnival:** 🟣 Overbearing Demand (25/25 members + 7 waitlisted)",
+            "**Garden:** 🟡 Normal (28/30 members)",
+            "**Carnival:** 🟣 High Demand (25/25 members + 7 waitlisted)",
             "",
-            "**Community Population Health Status:** 🟢 Ideal",
+            "**Community Population Health Status:** 🟢 Healthy",
         ]))
 
     def test_community_averages_tiers_equally_not_raw_member_counts(self):
         rows = [Population("Pro", 0, 0), Population("Main", 29, 0),
                 Population("Junior", 28, 0), Population("Garden", 28, 0),
                 Population("Carnival", 25, 0)]
-        self.assertEqual(community_tier(rows), ("🟡", "Healthy"))
+        self.assertEqual(community_tier(rows), ("🟡", "Normal"))
         rows[0] = Population("Pro", 23, 0)
-        self.assertEqual(community_tier(rows), ("🟡", "Healthy"))
+        self.assertEqual(community_tier(rows), ("🟡", "Normal"))
         with self.assertRaisesRegex(ValueError, "all five"):
             community_tier(rows[:-1])
 
@@ -96,7 +101,7 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
             await report.post_weekly(self.client, now=datetime(2027,1,17,22,tzinfo=timezone.utc))
         self.assertEqual(self.channel.send.await_count, 2)
         self.assertEqual(self.channel.send.await_args_list[0].args, self.channel.send.await_args_list[1].args)
-        self.assertIn("<:farmmas_ffp_logo:1170071905089368075> **Pro:** 🟢 Ideal (29/29 members + 2 waitlisted)",
+        self.assertIn("<:farmmas_ffp_logo:1170071905089368075> **Pro:** 🟢 Healthy (29/29 members + 2 waitlisted)",
                       self.channel.send.await_args.args[0])
         self.assertEqual(self.channel.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse":[]})
         self.guild.fetch_channel.assert_awaited_once_with(report.FF.leaders_bot_channel)

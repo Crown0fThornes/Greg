@@ -15,10 +15,10 @@ REVIEW_TIME_ST = "18:00"
 TIERS = (
     ("🔴", "Critical"),
     ("🟠", "Unhealthy"),
-    ("🟡", "Healthy"),
-    ("🟢", "Ideal"),
+    ("🟡", "Normal"),
+    ("🟢", "Healthy"),
     ("🔵", "Thriving"),
-    ("🟣", "Overbearing Demand"),
+    ("🟣", "High Demand"),
 )
 
 @dataclass(frozen=True)
@@ -41,15 +41,16 @@ class Population:
 
     @property
     def tier(self):
-        if self.members <= self.target - 6:
+        delta = self.members + self.waitlisted - self.target
+        if delta <= -6:
             return TIERS[0]
-        if self.members <= self.target - 3:
+        if delta <= -3:
             return TIERS[1]
-        if self.members < self.target or self.waitlisted == 0:
+        if delta <= 0:
             return TIERS[2]
-        if self.waitlisted <= 3:
+        if delta <= 3:
             return TIERS[3]
-        if self.waitlisted <= 6:
+        if delta <= 6:
             return TIERS[4]
         return TIERS[5]
 
