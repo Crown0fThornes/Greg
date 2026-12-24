@@ -93,3 +93,17 @@ without archiving the ticket. 🔄 restores a ticket if it was archived and
 refreshes its inactivity clock; it clears the reaction from the staff member
 who placed it. Both controls are Council-only. The normal two-day inactivity
 archive and its `keep` exception are unchanged.
+
+Greg checks unresolved ticket age hourly. At 3, 6, 9, and each further
+multiple of three days, a reminder in the existing staff ticket log links
+each due ticket and the unresolved queue. It mentions only the Council
+Members role. During Council recess it posts silently with the usual recess
+prefix. If Greg was offline across several milestones, only the latest due
+milestone is sent. Resolving a ticket stops reminders even if the channel
+itself stays open.
+
+Council members can react with 🙋 in the unresolved queue to assign
+themselves, and remove their reaction to unassign. A ticket can have more
+than one assignee. A reminder pings only its assigned Council members, or
+the Council Members role if it has no current Council assignees. Assignment
+updates the card without pinging anyone.

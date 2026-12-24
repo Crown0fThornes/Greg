@@ -92,6 +92,32 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Message visible in the ticket only", posted)
         self.assertNotIn("My prize?", posted)
 
+    async def test_several_council_members_can_assign_and_unassign(self):
+        flow.remember_notice(self.card, self.ticket.id)
+        second = NS(id=18, bot=False, roles=[NS(id=42)])
+        for actor in (self.outsider, self.council, self.council, second):
+            await flow.react_to_queue(self.ctx(self.card, member=actor, emoji="🙋"), self.ff)
+        self.assertEqual(flow.assignees(self.ticket.id), [8, 18])
+        self.assertEqual(self.card.edit.await_count, 2)
+        self.assertIn("**Assigned:** <@8>, <@18>", self.card.edit.await_args.kwargs["content"])
+        self.assertEqual(self.card.edit.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+        client = NS(get_guild=lambda _: self.guild)
+        payload = NS(guild_id=self.guild.id, channel_id=self.queue.id, message_id=self.card.id,
+                     user_id=self.council.id, emoji="🙋")
+        await flow.on_assignment_removed(client, payload, self.ff)
+        self.assertEqual(flow.assignees(self.ticket.id), [18])
+        self.assertIn("**Assigned:** <@18>", self.card.edit.await_args.kwargs["content"])
+        self.queue.send.assert_not_awaited()
+
+    async def test_maintenance_adds_assign_reaction_to_preexisting_card_only_once(self):
+        flow.remember_notice(self.card, self.ticket.id)
+        await flow.migrate_queue(self.guild, self.ff)
+        await flow.migrate_queue(self.guild, self.ff)
+        self.card.edit.assert_awaited_once()
+        self.queue.fetch_message.assert_awaited_once_with(self.card.id)
+        self.card.add_reaction.assert_any_await("🙋")
+        self.assertIn(flow.ASSIGN_HELP, self.card.edit.await_args.kwargs["content"])
+
     async def test_staff_resolve_only_removes_queue_card(self):
         flow.remember_notice(self.card, self.ticket.id)
         await flow.react_to_queue(self.ctx(self.card, member=self.outsider, emoji="✅"), self.ff)

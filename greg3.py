@@ -319,6 +319,14 @@ async def on_raw_reaction_add(reaction):
     await Uncontested.execute(context);
     
 @client.event
+async def on_raw_reaction_remove(reaction):
+    if reaction.channel_id == CHANNEL_ID_DONT_RESPOND:
+        return
+    from ticket_flow import on_assignment_removed
+    await on_assignment_removed(client, reaction, FF)
+
+
+@client.event
 async def on_user_update(before, after):
     if not after.bot:
         get_rolodex().user_updated(before, after)
@@ -496,6 +504,8 @@ async def manage_timed_commands():
     if not RUN_AUTO_COMMANDS:
         return;
     await Loop.execute(client);
+    from ticket_reminders import run
+    await run(client, FF)
 
 import os
 from pathlib import Path
