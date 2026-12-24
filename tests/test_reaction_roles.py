@@ -2,7 +2,7 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
@@ -35,12 +35,15 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
         async def give(role, **_):
             self.user_roles.add(role.id)
 
+        async def revoke(role, **_):
+            self.user_roles.discard(role.id)
+
         self.member = NS(id=17, bot=False, guild_permissions=perms(), get_role=lambda r: r if r in self.user_roles else None,
-                         add_roles=AsyncMock(side_effect=give))
+                         add_roles=AsyncMock(side_effect=give), remove_roles=AsyncMock(side_effect=revoke))
         self.author = NS(id=99, guild_permissions=perms(manage_roles=True))
         self.rules = [self.rule("100 🔔 222")]
         self.config = NS(history=Mock(side_effect=lambda **_: iterate(self.rules)))
-        self.panel = NS(fetch_message=AsyncMock())
+        self.panel = NS(fetch_message=AsyncMock(), permissions_for=lambda _: perms(manage_messages=True))
         self.guild = NS(
             id=FF.guild, owner_id=99, me=NS(guild_permissions=perms(manage_roles=True)),
             get_role=self.roles.get, get_member={17: self.member, 99: self.author}.get,
@@ -54,8 +57,11 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
     def rule(self, body, *, uid=99, webhook_id=None):
         return NS(content=body, author=NS(id=uid), webhook_id=webhook_id)
 
-    def reactor_list(self, emoji, users):
-        return NS(emoji=emoji, users=Mock(side_effect=lambda **_: iterate(users)))
+    def reactor_list(self, emoji, users, *, me=False):
+        return NS(emoji=emoji, me=me, users=Mock(side_effect=lambda **_: iterate(users)))
+
+    def post(self, *reactions):
+        return NS(reactions=list(reactions), add_reaction=AsyncMock(), remove_reaction=AsyncMock())
 
     async def test_reaction_fast_path_uses_no_panel_fetch_and_skips_existing_roles(self):
         await self.sync.on_reaction(self.event)
@@ -93,9 +99,11 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
         hit = self.reactor_list("🔔", [self.member, NS(id=2, bot=True)])
         duplicate = self.reactor_list("👋", [self.member])
         unconfigured = self.reactor_list("🎉", [self.member])
-        self.panel.fetch_message.return_value = NS(reactions=[hit, duplicate, unconfigured])
+        post = self.post(hit, duplicate, unconfigured)
+        self.panel.fetch_message.return_value = post
         self.assertEqual(await self.sync.repair(self.guild), 1)
         self.panel.fetch_message.assert_awaited_once_with(100)
+        post.add_reaction.assert_awaited_once_with(rr.CLEAR_EMOJI)
         self.guild.fetch_member.assert_not_awaited()
         unconfigured.users.assert_not_called()
         self.member.add_roles.assert_awaited_once_with(self.other, reason="Configured reaction role")
@@ -103,8 +111,8 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
     async def test_repair_with_no_matching_reactions_does_not_grant_a_stale_role(self):
         self.rules.append(self.rule("101 👋 333"))
         self.panel.fetch_message.side_effect = [
-            NS(reactions=[self.reactor_list("🔔", [self.member])]),
-            NS(reactions=[]),
+            self.post(self.reactor_list("🔔", [self.member])),
+            self.post(),
         ]
         self.assertEqual(await self.sync.repair(self.guild), 1)
         self.member.add_roles.assert_awaited_once_with(self.role, reason="Configured reaction role")
@@ -115,6 +123,57 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
         await self.sync.on_reaction(self.event)
         self.member.add_roles.assert_awaited_once()
 
+    async def test_x_removes_a_staff_granted_role_even_without_a_role_reaction(self):
+        self.user_roles.update({222, 333})
+        self.event.emoji = rr.CLEAR_EMOJI
+        post = self.post(self.reactor_list(rr.CLEAR_EMOJI, [self.member], me=True),
+                         self.reactor_list("🎉", [self.member, NS(id=21)]))
+        self.panel.fetch_message.return_value = post
+        self.assertTrue(await self.sync.on_reaction(self.event))
+        self.assertEqual(self.user_roles, {333})
+        self.assertEqual([c.args for c in post.remove_reaction.await_args_list],
+                         [("🎉", self.member), (rr.CLEAR_EMOJI, self.member)])
+
+    async def test_x_keeps_a_role_claimed_on_another_post(self):
+        self.user_roles.add(222)
+        self.rules.append(self.rule("101 👋 222"))
+        self.event.emoji = rr.CLEAR_EMOJI
+        here = self.post(self.reactor_list(rr.CLEAR_EMOJI, [self.member], me=True))
+        elsewhere = self.post(self.reactor_list("👋", [self.member]))
+        self.panel.fetch_message.side_effect = [here, elsewhere]
+        await self.sync.on_reaction(self.event)
+        self.member.remove_roles.assert_not_awaited()
+        here.remove_reaction.assert_awaited_once_with(rr.CLEAR_EMOJI, self.member)
+        elsewhere.remove_reaction.assert_not_awaited()
+
+    async def test_x_without_manage_messages_does_not_partly_revoke(self):
+        self.user_roles.add(222)
+        self.event.emoji = rr.CLEAR_EMOJI
+        self.panel.permissions_for = lambda _: perms()
+        with self.assertLogs(rr.log, "WARNING"):
+            await self.sync.on_reaction(self.event)
+        self.member.remove_roles.assert_not_awaited()
+        self.panel.fetch_message.assert_not_awaited()
+
+    async def test_missed_x_is_retried_and_does_not_restore_a_cleared_role(self):
+        self.user_roles.add(222)
+        x = self.reactor_list(rr.CLEAR_EMOJI, [self.member], me=True)
+        post = self.post(x, self.reactor_list("🔔", [self.member]))
+        self.panel.fetch_message.return_value = post
+        self.assertEqual(await self.sync.repair(self.guild), 0)
+        self.assertEqual(self.user_roles, set())
+        self.member.add_roles.assert_not_awaited()
+        post.add_reaction.assert_not_awaited()
+        self.assertEqual(post.remove_reaction.await_args.args, (rr.CLEAR_EMOJI, self.member))
+
+    async def test_x_on_unconfigured_message_does_nothing(self):
+        self.user_roles.add(222)
+        self.event.message_id = 999
+        self.event.emoji = rr.CLEAR_EMOJI
+        await self.sync.on_reaction(self.event)
+        self.member.remove_roles.assert_not_awaited()
+        self.panel.fetch_message.assert_not_awaited()
+
     async def test_greg_routes_additions_to_the_fast_path(self):
         tree = ast.parse((Path(__file__).resolve().parents[1] / "greg3.py").read_text())
         node = next(n for n in tree.body if getattr(n, "name", "") == "on_raw_reaction_add")
@@ -123,7 +182,6 @@ class ReactionRolesTests(unittest.IsolatedAsyncioTestCase):
         env = dict(CHANNEL_ID_DONT_RESPOND=999, RUN_AUTO_COMMANDS=True, Context=lambda: context,
                    reaction_roles_enabled=lambda: True, client=NS(get_guild=lambda _: None))
         exec(compile(ast.Module(body=[node], type_ignores=[]), "greg3.py", "exec"), env)
-        from unittest.mock import patch
         with patch.object(rr.reaction_roles, "on_reaction", new=AsyncMock()) as fast:
             await env["on_raw_reaction_add"](self.event)
         fast.assert_awaited_once_with(self.event)

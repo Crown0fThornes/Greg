@@ -302,7 +302,8 @@ async def on_raw_reaction_add(reaction):
         return;
     if RUN_AUTO_COMMANDS and reaction_roles_enabled():
         from commands.reaction_roles import reaction_roles
-        await reaction_roles.on_reaction(reaction)
+        if await reaction_roles.on_reaction(reaction):
+            return
     context = Context();
     context.type = "REACTION";
     context.guild = client.get_guild(reaction.guild_id);

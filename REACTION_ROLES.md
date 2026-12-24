@@ -15,6 +15,15 @@ fetches each configured panel message once and changes only missing roles;
 ordinary reactions elsewhere do not trigger a scan. The existing privileged
 `$update_reaction_roles` command runs the same repair immediately if needed.
 
-This preserves the original grant-only behavior: undoing a reaction does not
-revoke a role. Greg never removes manually assigned roles or posts a scheduled
-status message for this job.
+## Clear a role post
+
+Greg adds ❌ to each configured role post at startup and during the repair
+pass. Click it to clear your own reactions and remove roles offered by that
+post, even if staff granted them without a reaction. A role stays if you still
+have a qualifying reaction on another configured post. Other people's
+reactions and roles, and roles unrelated to the post, are untouched.
+
+Greg needs Manage Messages in the panel to remove another person's reactions.
+It clears your ❌ last so interruptions can be retried. Simply removing an
+ordinary reaction is not a revoke command. No scheduled status messages are
+posted for this job.
