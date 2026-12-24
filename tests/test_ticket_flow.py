@@ -70,19 +70,23 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         await flow.on_details(self.ctx(self.details), self.ff)
         self.queue.send.assert_awaited_once()
         sent = self.queue.send.await_args
-        self.assertTrue(sent.args[0].startswith("# Farmmas Prize collection\n> “My prize?"))
+        self.assertTrue(sent.args[0].startswith("# 🎁 Farmmas Prize collection\n> “My prize?"))
         self.assertNotIn("@everyone", sent.args[0])
         self.assertEqual(sent.kwargs["allowed_mentions"].to_dict(), {"parse": []})
         self.assertEqual(self.state[flow.OPEN], {14: 11})
+        self.assertNotIn("Assigned:", sent.args[0])
+        self.assertNotIn(flow.ASSIGN_HELP, sent.args[0])
+        self.assertEqual(sent.args[0].splitlines()[-1],
+                         "React with ✅ to resolve; 🔄 to force reopen; 🙋 to assign this ticket to me")
         self.assertIn(unittest.mock.call("🔄"), self.card.add_reaction.await_args_list)
 
     async def test_message_before_reaction_updates_same_notice(self):
         await flow.welcome(self.ticket, self.owner)
         await flow.on_details(self.ctx(self.details), self.ff)
-        self.assertTrue(self.queue.send.await_args.args[0].startswith("# Uncategorized"))
+        self.assertTrue(self.queue.send.await_args.args[0].startswith("# ❔ Uncategorized"))
         await flow.react_to_intake(self.ctx(self.menu, member=self.owner, emoji="❔"), self.ff)
         self.queue.send.assert_awaited_once()
-        self.assertTrue(self.card.edit.await_args.kwargs["content"].startswith("# Other\n> “My prize?"))
+        self.assertTrue(self.card.edit.await_args.kwargs["content"].startswith("# ❔ Other\n> “My prize?"))
 
     async def test_quote_does_not_escape_to_unapproved_viewers(self):
         self.queue.members.append(self.outsider)
@@ -98,25 +102,30 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         for actor in (self.outsider, self.council, self.council, second):
             await flow.react_to_queue(self.ctx(self.card, member=actor, emoji="🙋"), self.ff)
         self.assertEqual(flow.assignees(self.ticket.id), [8, 18])
-        self.assertEqual(self.card.edit.await_count, 2)
-        self.assertIn("**Assigned:** <@8>, <@18>", self.card.edit.await_args.kwargs["content"])
-        self.assertEqual(self.card.edit.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+        self.card.edit.assert_not_awaited()
         client = NS(get_guild=lambda _: self.guild)
         payload = NS(guild_id=self.guild.id, channel_id=self.queue.id, message_id=self.card.id,
                      user_id=self.council.id, emoji="🙋")
         await flow.on_assignment_removed(client, payload, self.ff)
         self.assertEqual(flow.assignees(self.ticket.id), [18])
-        self.assertIn("**Assigned:** <@18>", self.card.edit.await_args.kwargs["content"])
+        self.card.edit.assert_not_awaited()
         self.queue.send.assert_not_awaited()
 
-    async def test_maintenance_adds_assign_reaction_to_preexisting_card_only_once(self):
+    async def test_maintenance_cleans_existing_card_once_and_keeps_assignment_reaction(self):
         flow.remember_notice(self.card, self.ticket.id)
+        self.state[flow.ASSIGNMENTS] = {self.ticket.id: [8]}
+        self.card.content = ("# Farmmas Prize collection\n> “A ticket”\n\n"
+                             "React with ✅ to resolve (keeps the ticket open); 🔄 to force reopen.\n\n"
+                             "**Assigned:** <@8>\n" + flow.ASSIGN_HELP)
         await flow.migrate_queue(self.guild, self.ff)
         await flow.migrate_queue(self.guild, self.ff)
         self.card.edit.assert_awaited_once()
         self.queue.fetch_message.assert_awaited_once_with(self.card.id)
         self.card.add_reaction.assert_any_await("🙋")
-        self.assertIn(flow.ASSIGN_HELP, self.card.edit.await_args.kwargs["content"])
+        self.assertEqual(self.card.edit.await_args.kwargs["content"],
+                         "# 🎁 Farmmas Prize collection\n> “A ticket”\n\n" + flow.CARD_ACTIONS)
+        self.assertEqual(flow.assignees(self.ticket.id), [8])
+
 
     async def test_staff_resolve_only_removes_queue_card(self):
         flow.remember_notice(self.card, self.ticket.id)
@@ -208,7 +217,7 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
             return self.card if mid == 14 else old_card
         with patch.object(flow, "find_notice", side_effect=find):
             await flow.migrate_queue(self.guild, self.ff)
-        self.assertTrue(self.card.edit.await_args.kwargs["content"].startswith("# Farmmas Prize collection"))
+        self.assertTrue(self.card.edit.await_args.kwargs["content"].startswith("# 🎁 Farmmas Prize collection"))
         old_card.delete.assert_awaited_once()
         self.queue.send.assert_not_awaited()
         self.assertEqual(self.state[flow.OPEN], {14: 11})

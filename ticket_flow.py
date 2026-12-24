@@ -16,8 +16,13 @@ FIRST_NOTICE = "ticket_first_notice_v1"
 LOCATIONS = "ticket_notice_locations_v1"
 RESOLVED = "ticket_notice_cleanup_v1"
 ASSIGNMENTS = "ticket_assignments_v1"
-ASSIGN_UI = "ticket_assignment_ui_v1"
+CARD_UI = "ticket_card_ui_v2"
 ASSIGN_EMOJI = "🙋"
+CARD_ACTIONS = "React with ✅ to resolve; 🔄 to force reopen; 🙋 to assign this ticket to me"
+OLD_CARD_ACTIONS = (
+    "React with ✅ to resolve; 🔄 to force reopen",
+    "React with ✅ to resolve (keeps the ticket open); 🔄 to force reopen.",
+)
 ASSIGN_HELP = "-# React with 🙋 to assign this ticket to yourself. Remove your reaction to unassign."
 OTHER = {"prompt": "Other", "emoji": "❔"}
 UNCATEGORIZED = "Uncategorized"
@@ -101,12 +106,17 @@ def safe_quote(message, queue, channel, ff):
     return discord.utils.escape_mentions(discord.utils.escape_markdown(body))
 
 
+def category_heading(title):
+    emoji = next((option["emoji"] for option in choices() if option["prompt"] == title), OTHER["emoji"])
+    return f"# {emoji} {discord.utils.escape_markdown(title)}"
+
+
 def notice_text(ticket, title, quote, *, details=None):
-    heading = discord.utils.escape_markdown(title)
+    heading = category_heading(title)
     original = f" · [Original message]({details.jump_url})" if details is not None else ""
-    return (f"# {heading}\n> “{quote}”\n\n"
-            f"Unresolved ticket from <@{owner_id(ticket)}> in <#{ticket.id}>{original}\n\n"
-            "React with ✅ to resolve (keeps the ticket open); 🔄 to force reopen.")
+    return (f"{heading}\n> “{quote}”\n\n"
+            f"Unresolved ticket from <@{owner_id(ticket)}> in <#{ticket.id}>{original}\n\n" +
+            CARD_ACTIONS)
 
 
 def remember_notice(notice, ticket_id, *, first_id=None):
@@ -137,29 +147,32 @@ def assignees(ticket_id):
     return (manager.remember(ASSIGNMENTS) or {}).get(ticket_id, [])
 
 
-def assignment_render(content, ids):
-    lines = [line for line in content.splitlines()
+def clean_card_text(content):
+    lines = [CARD_ACTIONS if line in OLD_CARD_ACTIONS else line
+             for line in content.splitlines()
              if not line.startswith("**Assigned:**") and line != ASSIGN_HELP]
-    body = "\n".join(lines).rstrip()
-    assigned = "**Assigned:** " + ", ".join(f"<@{member_id}>" for member_id in ids) if ids else "**Assigned:** No one yet"
-    if len(body) + len(assigned) + len(ASSIGN_HELP) + 4 > 2000:
-        assigned = f"**Assigned:** {len(ids)} Council members (see 🙋 reactions)"
-    return f"{body}\n\n{assigned}\n{ASSIGN_HELP}"
+    if lines:
+        old_titles = [option["prompt"] for option in choices()] + [UNCATEGORIZED]
+        for title in old_titles:
+            if lines[0] == f"# {discord.utils.escape_markdown(title)}":
+                lines[0] = category_heading(title)
+                break
+    return "\n".join(lines).rstrip()
 
 
-async def refresh_assignment_card(card, ticket_id):
-    ready = set(manager.remember(ASSIGN_UI) or [])
+async def refresh_card(card):
+    ready = set(manager.remember(CARD_UI) or [])
     ready.discard(card.id)
-    manager.remember(ASSIGN_UI, sorted(ready))
-    content = assignment_render(card.content, assignees(ticket_id))
+    manager.remember(CARD_UI, sorted(ready))
+    content = clean_card_text(card.content)
     if content != card.content:
         await card.edit(content=content, allowed_mentions=discord.AllowedMentions.none(), suppress=True)
     if await ensure_controls(card):
         ready.add(card.id)
-        manager.remember(ASSIGN_UI, sorted(ready))
+        manager.remember(CARD_UI, sorted(ready))
 
 
-async def update_assignment(message, ticket_id, member_id, *, add):
+def update_assignment(ticket_id, member_id, *, add):
     state = manager.remember(ASSIGNMENTS) or {}
     members = set(state.get(ticket_id, []))
     if (member_id in members) == add:
@@ -173,12 +186,11 @@ async def update_assignment(message, ticket_id, member_id, *, add):
     else:
         state.pop(ticket_id, None)
     manager.remember(ASSIGNMENTS, state)
-    await refresh_assignment_card(message, ticket_id)
 
 
 async def write_notice(queue, ticket, title, details, ff, *, notice=None, first_id=None):
     quote = safe_quote(details, queue, ticket, ff)
-    content = assignment_render(notice_text(ticket, title, quote, details=details), assignees(ticket.id))
+    content = notice_text(ticket, title, quote, details=details)
     if notice is None:
         notice = await queue.send(content, allowed_mentions=discord.AllowedMentions.none(),
                                   suppress_embeds=True)
@@ -351,7 +363,7 @@ async def react_to_queue(context, ff):
             return
         if emoji == ASSIGN_EMOJI:
             if context.channel.id == QUEUE_ID:
-                await update_assignment(message, ticket_id, actor.id, add=True)
+                update_assignment(ticket_id, actor.id, add=True)
             return
         if emoji == "✅":
             # Remove the clicked post first. Legacy copies must never block it.
@@ -393,7 +405,7 @@ async def on_assignment_removed(client, payload, ff):
             queue = await get_queue(guild)
             card = await queue.fetch_message(payload.message_id)
             if bot_message(guild, card):
-                await update_assignment(card, ticket_id, payload.user_id, add=False)
+                update_assignment(ticket_id, payload.user_id, add=False)
         except discord.HTTPException:
             log.warning("Could not refresh ticket assignment for %s", ticket_id, exc_info=True)
 
@@ -414,10 +426,10 @@ async def migrate_queue(guild, ff):
             groups[tid].append(mid)
         titles = {x["channel"]: x["prompt"] for x in choices() if "channel" in x}
         queue = await get_queue(guild)
-        ready = set(manager.remember(ASSIGN_UI) or [])
+        ready = set(manager.remember(CARD_UI) or [])
         if ready - mapping.keys():
             ready.intersection_update(mapping)
-            manager.remember(ASSIGN_UI, sorted(ready))
+            manager.remember(CARD_UI, sorted(ready))
         for tid, mids in groups.items():
             try:
                 if len(mids) == 1 and locations.get(mids[0]) == QUEUE_ID:
@@ -428,7 +440,7 @@ async def migrate_queue(guild, ff):
                             forget_notices(mids)
                         else:
                             if bot_message(guild, card):
-                                await refresh_assignment_card(card, tid)
+                                await refresh_card(card)
                     continue
                 cards = []
                 for mid in mids:
