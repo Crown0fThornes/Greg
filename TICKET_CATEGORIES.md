@@ -79,7 +79,10 @@ pending requests from being processed.
 ## Sorting and the Council queue
 
 New and user-restored tickets start with the reaction menu and ping only the
-ticket opener. Selecting a type prompts them for their details. If they write
+ticket opener. Selecting a type prompts them for their details. When the
+opener first sends text or an attachment, Greg thanks them in the ticket
+without pinging anyone. During Council recess the acknowledgment explicitly
+asks for extra patience. If they write
 first, Greg lists the ticket as Uncategorized and updates the same card when
 they pick a type. Ticket types label the card; none route it to another
 channel. Greg shows a short quote from the opener's message, without pinging

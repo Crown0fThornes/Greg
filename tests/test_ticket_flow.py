@@ -66,8 +66,13 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ticket.send.await_count, 2)
         self.assertEqual(self.ticket.send.await_args.args[0], f"<@3> {flow.DROP_PROMPT}")
         self.queue.send.assert_not_awaited()
+        self.details.created_at = datetime(2027, 1, 15, 4, tzinfo=timezone.utc)
         await flow.on_details(self.ctx(self.details), self.ff)
         await flow.on_details(self.ctx(self.details), self.ff)
+        self.assertEqual(self.ticket.send.await_count, 3)
+        self.assertEqual(self.ticket.send.await_args.args[0],
+                         "Thank you! Please be patient as we wait for an available Council Member.")
+        self.assertEqual(self.ticket.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
         self.queue.send.assert_awaited_once()
         sent = self.queue.send.await_args
         self.assertTrue(sent.args[0].startswith("# 🎁 Farmmas Prize collection\n> “My prize?"))
@@ -79,6 +84,31 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent.args[0].splitlines()[-1],
                          "React with ✅ to resolve; 🔄 to force reopen; 🙋 to assign this ticket to me")
         self.assertIn(unittest.mock.call("🔄"), self.card.add_reaction.await_args_list)
+
+    async def test_recess_acknowledgment_ignores_staff_and_sends_for_first_owner_attachment(self):
+        await flow.welcome(self.ticket, self.owner)
+        await flow.react_to_intake(self.ctx(self.menu, member=self.owner, emoji="❔"), self.ff)
+        staff = self.msg(15, self.ticket, self.council, "Staff message")
+        await flow.on_details(self.ctx(staff), self.ff)
+        self.assertEqual(self.ticket.send.await_count, 2)
+        self.details.created_at = datetime(2027, 1, 15, 3, 59, tzinfo=timezone.utc)
+        self.details.content = ""
+        self.details.attachments = [object()]
+        await flow.on_details(self.ctx(self.details), self.ff)
+        self.assertEqual(self.ticket.send.await_count, 3)
+        self.assertEqual(self.ticket.send.await_args.args[0],
+                         "Thank you! The Council is currently on “recess”, "
+                         "please be extra patient as you wait for a reply during this time.")
+        self.assertEqual(self.ticket.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+
+    async def test_queue_retry_does_not_repeat_acknowledgment(self):
+        await flow.welcome(self.ticket, self.owner)
+        self.queue.send.side_effect = [RuntimeError("Queue temporarily unavailable"), self.card]
+        with self.assertRaisesRegex(RuntimeError, "temporarily unavailable"):
+            await flow.on_details(self.ctx(self.details), self.ff)
+        await flow.on_details(self.ctx(self.details), self.ff)
+        self.assertEqual(self.ticket.send.await_count, 2)
+        self.assertEqual(self.queue.send.await_count, 2)
 
     async def test_message_before_reaction_updates_same_notice(self):
         await flow.welcome(self.ticket, self.owner)

@@ -7,6 +7,7 @@ import logging
 
 import discord
 
+from commands.council_recess import in_recess
 import ticket_manager as manager
 
 QUEUE_ID = 1468425305881448634
@@ -27,6 +28,9 @@ ASSIGN_HELP = "-# React with 🙋 to assign this ticket to yourself. Remove your
 OTHER = {"prompt": "Other", "emoji": "❔"}
 UNCATEGORIZED = "Uncategorized"
 DROP_PROMPT = "Drop a message letting us know what we can help you with!"
+DETAILS_ACK = "Thank you! Please be patient as we wait for an available Council Member."
+RECESS_DETAILS_ACK = ("Thank you! The Council is currently on “recess”, "
+                      "please be extra patient as you wait for a reply during this time.")
 log = logging.getLogger(__name__)
 
 
@@ -218,6 +222,15 @@ async def on_details(context, ff):
             entry = {}
         if entry.get("details_id"):
             return
+        if not entry.get("acknowledgment_sent"):
+            acknowledgment = RECESS_DETAILS_ACK if in_recess(message.created_at) else DETAILS_ACK
+            try:
+                await ticket.send(acknowledgment, allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException:
+                log.warning("Could not acknowledge ticket details for %s", ticket.id, exc_info=True)
+            else:
+                entry["acknowledgment_sent"] = True
+                set_intake(ticket.id, entry)
         queue = await get_queue(guild)
         previous = await existing_queue_notice(queue, ticket.id)
         notice = await write_notice(queue, ticket, entry.get("selected", UNCATEGORIZED),
