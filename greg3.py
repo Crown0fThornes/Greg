@@ -113,6 +113,8 @@ async def on_ready():
         repair_reaction_roles.start()
     if RUN_AUTO_COMMANDS and not council_calendar_announcements.is_running():
         council_calendar_announcements.start()
+    if RUN_AUTO_COMMANDS and not legacy_transcript_cleanup.is_running():
+        legacy_transcript_cleanup.start()
     if not manage_timed_commands.is_running():
         manage_timed_commands.start();
     if not manage_scheduled_commands.is_running():
@@ -532,6 +534,19 @@ async def council_calendar_announcements():
     if RUN_AUTO_COMMANDS:
         from commands.council_calendar_announcements import run
         await run(client)
+
+
+@tasks.loop(hours=24)
+async def legacy_transcript_cleanup():
+    import logging
+    from ticket_transcripts import cleanup_legacy_files
+    guild = client.get_guild(FF.guild)
+    if guild is not None:
+        try:
+            await cleanup_legacy_files(guild)
+        except (discord.HTTPException, OSError):
+            logging.getLogger(__name__).warning("Legacy transcript cleanup failed; will retry",
+                                                exc_info=True)
 
 
 @tasks.loop(minutes=1)
