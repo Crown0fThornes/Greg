@@ -18,7 +18,7 @@ TIERS = (
     ("🟡", "Normal"),
     ("🟢", "Healthy"),
     ("🟣", "Thriving"),
-    ("🟣", "High Demand*"),
+    ("🟣*", "High Demand"),
 )
 
 @dataclass(frozen=True)

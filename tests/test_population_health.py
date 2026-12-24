@@ -17,7 +17,7 @@ class PopulationTests(unittest.TestCase):
                 (target-3, 0, "Unhealthy"), (target-3, 3, "Normal"), (target-2, 0, "Normal"),
                 (target-1, 7, "Thriving"), (target, 0, "Normal"),
                 (target, 1, "Healthy"), (target, 3, "Healthy"), (target, 4, "Thriving"),
-                (target, 6, "Thriving"), (target, 7, "High Demand*"),
+                (target, 6, "Thriving"), (target, 7, "High Demand"),
             ]:
                 with self.subTest(name=name, members=members, waitlisted=waitlisted):
                     row = Population(name, members, waitlisted)
@@ -27,7 +27,7 @@ class PopulationTests(unittest.TestCase):
     def test_members_and_waitlist_count_equally_toward_the_tier(self):
         self.assertEqual(Population("Carnival", 30, 0).tier[1], "Thriving")
         self.assertEqual(Population("Carnival", 25, 5).tier[1], "Thriving")
-        self.assertEqual(Population("Carnival", 30, 2).tier[1], "High Demand*")
+        self.assertEqual(Population("Carnival", 30, 2).tier[1], "High Demand")
         self.assertEqual(Population("Pro", 30, 4).tier[1], "Thriving")
 
     def test_bad_counts(self):
@@ -44,7 +44,7 @@ class PopulationTests(unittest.TestCase):
             "<:ff_logo:124> **Main:** 🟢 Healthy (29/29 members + 3 waitlisted)",
             "**Junior:** 🟣 Thriving (30/30 members + 5 waitlisted)",
             "**Garden:** 🟡 Normal (28/30 members)",
-            "**Carnival:** 🟣 High Demand* (25/25 members + 7 waitlisted)",
+            "**Carnival:** 🟣* High Demand (25/25 members + 7 waitlisted)",
             "",
             "**Overall FF Status:** 🟢 Healthy",
         ]))
@@ -57,7 +57,7 @@ class PopulationTests(unittest.TestCase):
             (15, 0, "Unhealthy"), (15, 1, "Normal"),
             (30, 0, "Normal"), (30, 1, "Healthy"),
             (30, 15, "Healthy"), (30, 16, "Thriving"),
-            (30, 30, "Thriving"), (30, 31, "High Demand*"),
+            (30, 30, "Thriving"), (30, 31, "High Demand"),
         ]:
             with self.subTest(members=members, waitlisted=waitlisted):
                 rows = fixed + [Population("Carnival", members, waitlisted)]
