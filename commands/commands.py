@@ -7686,54 +7686,24 @@ async def video(activator: Neighbor, context: Context):
         await context.send(res, reply = True);
 
 @command_handler.Command(AccessType.PUBLIC, desc="Get space info about an NH")
-async def space(activator: Neighbor, context: Context): 
-    if len(context.args) < 1:
-        raise CommandArgsError("`$tag` expects 1 argument: the name of the neighborhood to display the tag of")
+async def space(activator: Neighbor, context: Context):
+    from commands.neighborhood_space import BY_ALIAS, collect_space
+    if not context.args:
+        raise CommandArgsError("`$space` expects the name of a neighborhood.")
+    name = context.args[0].lower()
+    neighborhood = BY_ALIAS.get(name)
+    if neighborhood is None:
+        raise CommandArgsError("That's not one of the FF neighborhoods!")
+    (_, nh_count, wl_count), = await collect_space(context.guild, [neighborhood])
+    if nh_count >= 30:
+        await context.send(f"It looks like {name} **is full**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks liked no one can be onboarded.", reply=True)
+    elif nh_count + wl_count >= 30:
+        await context.send(f"It looks like {name} **may be full**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like the NH should be full after WLed players onboarded.", reply=True)
+    elif wl_count > 0:
+        await context.send(f"It looks like {name} **may have space**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like there should be space after WLed players onboarded.", reply=True)
     else:
-        nh_name = context.args[0].lower()
-        match nh_name:
-            case "ffp" | "pro":
-                rl = 1024052938752151552
-                cl = 1101572888437477427
-            case "ff" | "main":
-                rl = 656112994392080384
-                cl = 932008962809794620
-            case "ffj" | "junior":
-                rl = 689928709683150909
-                cl = 1072605841267626025
-            case "ffj2" | "junior2":
-                rl = 1334660124639236267
-                cl = 1334666607246708776
-            case "ffg" | "garden":
-                rl = 1173325157767589988
-                cl = 1172210561644232794
-            case "ffc" | "carnival":
-                rl = 1342329111359656008
-                cl = 1342334582963568661
-            case "ffr" | "resort":
-                rl = 1034248720058945577
-                cl = 1072605891431514203
-            case _:
-                raise CommandArgsError("That's not one of the FF neighborhoods!");
-        
-        nh_count = await get_role_count(context.guild, rl);
-        nh_count += 1 if nh_name == "ffj" else 0;
-        channel = await context.guild.fetch_channel(cl)
-        wl_count = 0
-        async for _ in channel.history(limit=None):
-            wl_count += 1;
-            
-        wl_count = int(wl_count) - 1
-            
-        if nh_count > 29:
-            await context.send(f"It looks like {nh_name} **is full**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks liked no one can be onboarded.",reply=True)
-        elif nh_count + wl_count > 29:
-            await context.send(f"It looks like {nh_name} **may be full**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like the NH should be full after WLed players onboarded.",reply=True)
-        elif nh_count + wl_count < 30 and wl_count > 0:
-            await context.send(f"It looks like {nh_name} **may have space**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like the NH should have space after WLed players onboarded.",reply=True)
-        elif nh_count + wl_count < 30:
-            await context.send(f"It looks like {nh_name} **has space**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like someone can be added now.",reply=True)
-        
+        await context.send(f"It looks like {name} **has space**!\nWith {nh_count} Neighbors and ~{wl_count} WLed players, it looks like someone can be added now.", reply=True)
+
 
 @command_handler.Command(AccessType.DEVELOPER, desc = "Set your tags and perks")
 async def perks(activator: Neighbor, context: Context):
