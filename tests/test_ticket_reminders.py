@@ -108,6 +108,18 @@ class TicketReminderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Day 3 reminder for <#433>", posts[1])
         self.assertNotIn("<#432>", posts[1])
 
+    async def test_reminder_displays_its_own_age_even_if_new_ticket_is_checked_last(self):
+        self.seed(432)
+        self.seed(433, start=self.start + timedelta(days=1))
+        self.seed(434, start=self.start + timedelta(days=7))
+        await reminders.remind(self.guild, self.ff, now=self.start + timedelta(days=7))
+
+        posts = [call.args[0] for call in self.log.send.await_args_list]
+        self.assertEqual(len(posts), 2)
+        self.assertIn("Day 6 reminder for <#432> (now 7 days unresolved).", posts[0])
+        self.assertIn("Day 6 reminder for <#433>.", posts[1])
+        self.assertTrue(all("<#434>" not in post for post in posts))
+
     async def test_legacy_ticket_in_old_channel_waits_for_three_days_unresolved(self):
         ticket = discord.utils.time_snowflake(self.start - timedelta(days=952))
         self.seed(ticket)

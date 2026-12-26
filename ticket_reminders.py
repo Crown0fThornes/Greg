@@ -59,7 +59,7 @@ async def remind(guild, ff, *, now=None):
         can_ping_role = role.mentionable or channel.permissions_for(guild.me).mention_everyone
         verified_members = {}
         for row in sorted(due, key=lambda item: (-item[3], item[0])):
-            ticket_id, anchor, stage, _ = row
+            ticket_id, anchor, stage, days = row
             try:
                 if guild.get_channel(ticket_id) is None:
                     await guild.fetch_channel(ticket_id)
