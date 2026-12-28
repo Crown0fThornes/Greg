@@ -27,7 +27,6 @@ OLD_CARD_ACTIONS = (
 ASSIGN_HELP = "-# React with 🙋 to assign this ticket to yourself. Remove your reaction to unassign."
 OTHER = {"prompt": "Other", "emoji": "❔"}
 UNCATEGORIZED = "Uncategorized"
-DROP_PROMPT = "Drop a message letting us know what we can help you with!"
 DETAILS_ACK = "Thank you! Please be patient as we wait for an available Council Member."
 RECESS_DETAILS_ACK = ("Thank you! The Council is currently on “recess”, "
                       "please be extra patient as you wait for a reply during this time.")
@@ -260,6 +259,21 @@ def emoji_key(emoji):
     return value.id or value.name.replace("\ufe0f", "")
 
 
+async def finish_intake_menu(message, selected, member_id):
+    confirmation = (f"Got it, you’re interested in {selected}! "
+                    "Please drop a message letting us know how we can help.")
+    try:
+        await message.edit(content=confirmation, allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        log.warning("Could not edit ticket menu %s", message.id, exc_info=True)
+        await message.channel.send(f"<@{member_id}> {confirmation}",
+                                   allowed_mentions=member_ping(member_id))
+    try:
+        await message.clear_reactions()
+    except discord.HTTPException:
+        log.warning("Could not clear reactions on ticket menu %s", message.id, exc_info=True)
+
+
 async def react_to_intake(context, ff):
     guild, ticket, member = context.guild, context.channel, context.user
     if guild is None or guild.id != ff.guild or owner_id(ticket) != member.id:
@@ -273,7 +287,7 @@ async def react_to_intake(context, ff):
             return
         if not bot_message(guild, context.message):
             return
-        await ticket.send(f"<@{member.id}> {DROP_PROMPT}", allowed_mentions=member_ping(member.id))
+        await finish_intake_menu(context.message, selected, member.id)
         entry["selected"] = selected
         set_intake(ticket.id, entry)
         if entry.get("notice_id") not in (manager.remember(OPEN) or {}):
