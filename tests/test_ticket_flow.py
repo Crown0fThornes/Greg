@@ -46,7 +46,7 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         message = NS(id=mid, author=author, channel=channel, content=text, attachments=[],
                      reactions=[], created_at=datetime.now(timezone.utc), jump_url=f"https://discord.com/channels/10400/{channel.id}/{mid}",
                      add_reaction=AsyncMock(), edit=AsyncMock(), delete=AsyncMock(),
-                     remove_reaction=AsyncMock())
+                     remove_reaction=AsyncMock(), clear_reactions=AsyncMock())
         return message
 
     def ctx(self, message, *, member=None, emoji=None):
@@ -58,18 +58,21 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         args, kwargs = self.ticket.send.await_args
         self.assertTrue(args[0].startswith("<@3>"))
         self.assertIn("Do any of the following apply?", args[0])
-        self.assertNotIn(flow.DROP_PROMPT, args[0])
+        self.assertNotIn("Please drop a message", args[0])
         self.assertEqual([u.id for u in kwargs["allowed_mentions"].users], [3])
         self.assertEqual(self.menu.add_reaction.await_count, len(flow.choices()))
         for actor in (self.outsider, self.owner, self.owner):
             await flow.react_to_intake(self.ctx(self.menu, member=actor, emoji="🎁"), self.ff)
-        self.assertEqual(self.ticket.send.await_count, 2)
-        self.assertEqual(self.ticket.send.await_args.args[0], f"<@3> {flow.DROP_PROMPT}")
+        self.assertEqual(self.ticket.send.await_count, 1)
+        self.menu.edit.assert_awaited_once()
+        self.assertEqual(self.menu.edit.await_args.kwargs["content"],
+                         "Got it, you’re interested in Farmmas Prize collection! Please drop a message letting us know how we can help.")
+        self.menu.clear_reactions.assert_awaited_once_with()
         self.queue.send.assert_not_awaited()
         self.details.created_at = datetime(2027, 1, 15, 4, tzinfo=timezone.utc)
         await flow.on_details(self.ctx(self.details), self.ff)
         await flow.on_details(self.ctx(self.details), self.ff)
-        self.assertEqual(self.ticket.send.await_count, 3)
+        self.assertEqual(self.ticket.send.await_count, 2)
         self.assertEqual(self.ticket.send.await_args.args[0],
                          "Thank you! Please be patient as we wait for an available Council Member.")
         self.assertEqual(self.ticket.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
@@ -90,16 +93,41 @@ class TicketFlowTests(unittest.IsolatedAsyncioTestCase):
         await flow.react_to_intake(self.ctx(self.menu, member=self.owner, emoji="❔"), self.ff)
         staff = self.msg(15, self.ticket, self.council, "Staff message")
         await flow.on_details(self.ctx(staff), self.ff)
-        self.assertEqual(self.ticket.send.await_count, 2)
+        self.assertEqual(self.ticket.send.await_count, 1)
         self.details.created_at = datetime(2027, 1, 15, 3, 59, tzinfo=timezone.utc)
         self.details.content = ""
         self.details.attachments = [object()]
         await flow.on_details(self.ctx(self.details), self.ff)
-        self.assertEqual(self.ticket.send.await_count, 3)
+        self.assertEqual(self.ticket.send.await_count, 2)
         self.assertEqual(self.ticket.send.await_args.args[0],
                          "Thank you! The Council is currently on “recess”, "
                          "please be extra patient as you wait for a reply during this time.")
         self.assertEqual(self.ticket.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
+
+    async def test_menu_cleanup_failure_keeps_selection_and_updates_existing_card(self):
+        await flow.welcome(self.ticket, self.owner)
+        await flow.on_details(self.ctx(self.details), self.ff)
+        self.menu.clear_reactions.side_effect = discord.Forbidden(
+            NS(status=403, reason="Forbidden"), "Missing Permissions")
+        with self.assertLogs(flow.log, "WARNING"):
+            await flow.react_to_intake(self.ctx(self.menu, member=self.owner, emoji="❔"), self.ff)
+        self.assertEqual(self.state[flow.INTAKES][self.ticket.id]["selected"], "Other")
+        self.assertEqual(self.menu.edit.await_args.kwargs["content"],
+                         "Got it, you’re interested in Other! Please drop a message letting us know how we can help.")
+        self.card.edit.assert_awaited_once()
+        self.assertTrue(self.card.edit.await_args.kwargs["content"].startswith("# ❔ Other"))
+
+    async def test_menu_edit_failure_sends_one_fallback_prompt(self):
+        await flow.welcome(self.ticket, self.owner)
+        self.menu.edit.side_effect = discord.NotFound(
+            NS(status=404, reason="Not Found"), "Unknown Message")
+        self.menu.clear_reactions.side_effect = self.menu.edit.side_effect
+        with self.assertLogs(flow.log, "WARNING"):
+            for _ in range(2):
+                await flow.react_to_intake(self.ctx(self.menu, member=self.owner, emoji="🎁"), self.ff)
+        self.assertEqual(self.ticket.send.await_count, 2)
+        self.assertTrue(self.ticket.send.await_args.args[0].startswith("<@3> Got it,"))
+        self.assertEqual(self.state[flow.INTAKES][self.ticket.id]["selected"], "Farmmas Prize collection")
 
     async def test_queue_retry_does_not_repeat_acknowledgment(self):
         await flow.welcome(self.ticket, self.owner)
