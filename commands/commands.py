@@ -2179,19 +2179,6 @@ async def message_xp(context: Context):
         with open("recent messages", 'w') as file:
             file.write(' '.join(words))
 
-    best_this_month = neighbor.get_item_of_name("Best Level This Month");
-    if best_this_month:
-        if neighbor.get_level() > int(best_this_month.get_value("level")):
-            best_this_month.update_value("level", neighbor.get_level());
-            try:
-                free_count = best_this_month.get_value("free_count");
-            except:
-                best_this_month.add_value("free_count", 0);
-            neighbor.update_item(best_this_month);
-    else:
-        best_this_month = Item("Best Level This Month", "monthly", -1, level = neighbor.get_level(), free_count = 0, hidden = "true");
-        neighbor.bestow_item(best_this_month);
-
 @command_handler.Uncontested(type = "REACTION", desc = "Incrememnts a Neighbor's server XP each time they send a reaction.", priority = 2, generic = True)
 async def reaction_xp(context: Context):
 
@@ -5608,13 +5595,20 @@ async def reckoning_warning(client):
     guild = client.get_guild(FF.guild)
     bc = await guild.fetch_channel(FF.bot_channel)
 
-    message = (
-        "**The reckoning is upon you! @everyone**\n"
-        "In one day, the reckoning will ensue. To level the playing field without making everyone start from scratch, each person's level is cut in half at the beginning of each month!\n"
-        "The reckoning is a monthly natural disaster aligned with the moon cycle that I cannot prevent and have no control over.\n"
-        "It may be wise to spend your levels before the reckoning, and I have plenty of great deals in my `$rss`!\n\n"
-        "-# Notably, a reduction in half of one's levels results in a much worse reduction in XP, since each level up is worth more XP than the last."
-    )
+    if datetime.datetime.now().month == 1:
+        message = (
+            "**The Ultra Reckoning is upon you! @everyone**\n"
+            "In one day, the Ultra Reckoning will ensue. To start the new year on a level playing field, everyone's current XP will be reset to 0!\n\n"
+            "It may be wise to spend your levels before the Ultra Reckoning, and I have plenty of great deals in my `$rss`!"
+        )
+    else:
+        message = (
+            "**The reckoning is upon you! @everyone**\n"
+            "In one day, the reckoning will ensue. To level the playing field without making everyone start from scratch, each person's level is cut in half at the beginning of each month!\n"
+            "The reckoning is a monthly natural disaster aligned with the moon cycle that I cannot prevent and have no control over.\n"
+            "It may be wise to spend your levels before the reckoning, and I have plenty of great deals in my `$rss`!\n\n"
+            "-# Notably, a reduction in half of one's levels results in a much worse reduction in XP, since each level up is worth more XP than the last."
+        )
 
     target = await bc.send(message)
     await leaderboard(
@@ -5638,6 +5632,8 @@ async def special_counting_halving(client):
 
 @command_handler.Scheduled(time="00:01", day_of_month=2, desc="Monthly XP reset")
 async def xp_reset(client):
+    # Match the monthly scheduler's local calendar, not UTC.
+    ultra_reckoning = datetime.datetime.now().month == 1
     from commands.counting_scores import monthly_rewards
     try:
         await monthly_rewards(client)
@@ -5668,15 +5664,31 @@ async def xp_reset(client):
     neighbors = Neighbor.read_all_neighbors();
     from commands.monthly_community_prizes import snapshot_xp_leaderboard
     snapshot_xp_leaderboard(guild, neighbors)
+    ultra_announcements = []
     for readNeighbor in neighbors:
         neighbor = Neighbor(readNeighbor.ID, readNeighbor.family);
-        cur_level = neighbor.get_level();
-        strip(neighbor, levels = int(cur_level / 2));
+        if ultra_reckoning:
+            # Strip would retain fractional level progress; explicitly zero current XP.
+            neighbor.set_XP(0);
+        else:
+            cur_level = neighbor.get_level();
+            strip(neighbor, levels = int(cur_level / 2));
         if int(neighbor.get_family()) == FF.guild:
-            await bc.send(f"<@{neighbor.ID}> has dropped to level {neighbor.get_level()}");
+            announcement = f"<@{neighbor.ID}> has dropped to level {neighbor.get_level()}"
+            if ultra_reckoning:
+                ultra_announcements.append(announcement)
+            else:
+                await bc.send(announcement);
         best_this_month = neighbor.get_item_of_name("Best Level This Month");
         if best_this_month:
             neighbor.vacate_item(best_this_month);
+    if ultra_reckoning:
+        # Complete the entire reset before accepting new legacy XP credits.
+        # No await between the first reset and this persistent activation.
+        from custom_types import enable_legacy_xp_tracking
+        enable_legacy_xp_tracking()
+        for announcement in ultra_announcements:
+            await bc.send(announcement)
     await bc.send("That feels much better! All done. #sorrynotsorry")
 
 @command_handler.Command(AccessType.PRIVILEGED, desc="Configure Farmmas gifts: $farmmasgifts help")
@@ -6055,7 +6067,6 @@ async def passive_xp(client):
                 continue;
             new_item.update_value("so_far", xp_accumulated + choice)
             neighbor.increase_XP(choice);
-            neighbor.set_legacy_XP(neighbor.get_legacyXP() + choice);
             if time_remaining > 259200:
                 new_item.expiration = int(time.time() + 345600);
             neighbor.update_item(new_item);
@@ -10216,10 +10227,11 @@ def strip(neighbor, levels: int = None, xp: int = None):
         percent_progress_to_next_level = neighbor.get_XP_for_next_level() / distance_to_next_level;
 
         new_level = cur_level - levels;
-        neighbor.set_XP(Neighbor.get_XP_for_level(new_level));
-        new_distance_to_next_level = Neighbor.get_XP_for_level(new_level + 1) - Neighbor.get_XP_for_level(new_level);
+        new_xp = Neighbor.get_XP_for_level(new_level);
+        new_distance_to_next_level = Neighbor.get_XP_for_level(new_level + 1) - new_xp;
         add = int(new_distance_to_next_level * percent_progress_to_next_level);
-        neighbor.increase_XP(add);
+        # Recalculating a reduced balance is not an earned XP increment.
+        neighbor.set_XP(new_xp + add);
 
 async def inc_xp(neighbor: Neighbor, amount, context=None):
     member = await context.guild.fetch_member(neighbor.ID);
@@ -10228,12 +10240,41 @@ async def inc_xp(neighbor: Neighbor, amount, context=None):
     neighbor.increase_XP(amount);
     new_lvl = neighbor.get_level();
 
-    if new_lvl > cur_lvl:
-        best_this_month = neighbor.get_item_of_name("Best Level This Month");
-        best_this_month = int(best_this_month.get_value("level"))
-        if new_lvl > best_this_month:
-            best_this_month = new_lvl;
+    # Record monthly highs for every XP source, including the first credit
+    # after a reckoning. Persist the high before any Discord sends so spending
+    # XP or concurrent level-ups cannot award the same milestone twice.
+    best_this_month = neighbor.get_item_of_name("Best Level This Month");
+    if best_this_month is None:
+        previous_best = cur_lvl
+        best_this_month = Item("Best Level This Month", "monthly", -1,
+                               level=max(cur_lvl, new_lvl), free_count=0, hidden="true")
+        neighbor.bestow_item(best_this_month)
+    else:
+        try:
+            recorded_best = int(best_this_month.get_value("level"))
+        except (KeyError, TypeError, ValueError):
+            recorded_best = cur_lvl
+        previous_best = max(cur_lvl, recorded_best)
+        new_best = max(previous_best, new_lvl)
+        changed = False
+        if "level" not in best_this_month.values:
+            best_this_month.add_value("level", new_best)
+            changed = True
+        elif str(best_this_month.get_value("level")) != str(new_best):
+            best_this_month.update_value("level", new_best)
+            changed = True
+        if "free_count" not in best_this_month.values:
+            best_this_month.add_value("free_count", 0)
+            changed = True
+        if changed:
+            neighbor.update_item(best_this_month)
 
+    milestone_earned = new_lvl in (5, 10, 20, 30, 50, 100) and new_lvl > previous_best
+    if milestone_earned:
+        boost = Item("Milestone Boost", "milestone_boost", int(time.time() + 259200), boost = new_lvl);
+        neighbor.bestow_item(boost);
+
+    if new_lvl > cur_lvl:
         target = await context.guild.fetch_channel(context.ID_bundle.bot_channel);
 
         if not neighbor.get_item_of_name("Hype Man") is None:
@@ -10250,11 +10291,9 @@ async def inc_xp(neighbor: Neighbor, amount, context=None):
         else:
             await target.send(name + " has advanced to level " + str(new_lvl) + "!");
 
-        if (new_lvl == 5 or new_lvl == 10 or new_lvl == 20 or new_lvl == 30 or new_lvl == 50 or new_lvl == 100) and best_this_month == new_lvl:
+        if milestone_earned:
             await target.send("You have also reached a milestone level for the first time this month! Congratulations.")
             await target.send(f"You reached level {new_lvl} so you will get {new_lvl}% extra xp per message for 72 hours.")
-            boost = Item("Milestone Boost", "milestone_boost", int(time.time() + 259200), boost = new_lvl);
-            neighbor.bestow_item(boost);
 
 
 _CARNIVAL_REVIEW_CHANNEL_ID = 1342334494048387082

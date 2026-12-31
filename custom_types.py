@@ -7,8 +7,19 @@ fPolls_name = "data/polls.txt";
 fOffers_name = "data/offers.txt";
 
 from datetime import timedelta
+from pathlib import Path
 import time
 import difflib
+
+# This persists with the existing Neighbor data across bot restarts. It is
+# created only after the first completed Ultra Reckoning, not on deployment.
+LEGACY_XP_TRACKING_FLAG = Path("data/legacy_xp_tracking.enabled")
+
+
+def enable_legacy_xp_tracking():
+    LEGACY_XP_TRACKING_FLAG.parent.mkdir(parents=True, exist_ok=True)
+    LEGACY_XP_TRACKING_FLAG.touch(exist_ok=True)
+
 
 class Neighbor:
     """
@@ -290,9 +301,12 @@ class Neighbor:
     @secure_sync()
     def increase_XP(self, xp: int):
         """
-        Increases a neighbor's xp by xp
+        Increases current XP and, after the Ultra Reckoning, tracks positive
+        increments in lifetime legacy XP. Balance adjustments use set_XP.
         """
         self.XP += xp;
+        if xp > 0 and LEGACY_XP_TRACKING_FLAG.is_file():
+            self.legacyXP = (self.legacyXP or 0) + xp;
 
     @secure_sync()
     def get_item_of_name(self, name):

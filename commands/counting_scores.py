@@ -38,7 +38,7 @@ def event(message,kind,*,value=0,expected=0):
     elif kind=='deleted':
         points=-10
     else:
-        points=-(10+abs(value)+expected)
+        points=-(5*expected+5*abs(value))
     created=getattr(message,'created_at',None) or discord.utils.snowflake_time(message.id)
     return dict(message_id=message.id,user_id=message.author.id,delta=points,
                 occurred=created.timestamp(),milestone=kind=='valid' and milestone(value))
@@ -59,18 +59,25 @@ def schema(db):
                'nonce TEXT NOT NULL,message_id INTEGER)')
 
 
+def is_ultra_reckoning_period(period):
+    # A regular January period, not a special counting-only reduction.
+    return len(period) == 7 and period[:4].isdigit() and period[4:] == '-01'
+
+
 def balance(db,uid,*,before=None):
     events=[(row[1],int(row[0])) for row in db.execute('SELECT delta,occurred FROM counting_event WHERE user_id=? '
         'ORDER BY occurred,message_id',(uid,)) if before is None or row[1]<before]
-    cutoffs=[row[0] for row in db.execute('SELECT cutoff FROM counting_month ORDER BY cutoff')
-             if before is None or row[0]<before]
+    cutoffs=[(row[0],row[1]) for row in db.execute('SELECT period,cutoff FROM counting_month ORDER BY cutoff')
+             if before is None or row[1]<before]
     points=0
     index=0
-    for cutoff in cutoffs:
+    for period,cutoff in cutoffs:
         while index<len(events) and events[index][0]<cutoff:
             points+=events[index][1]
             index+=1
-        points=reckoning_score(points)
+        # Keep the pre-reset event history and snapshots. Replaying even a
+        # delayed event before January cannot restore the wiped balance.
+        points=0 if is_ultra_reckoning_period(period) else reckoning_score(points)
     return points+sum(delta for _,delta in events[index:])
 
 
@@ -342,8 +349,11 @@ async def monthly_rewards(client,*,store=None,now=None):
                     break
             if len(lines)==2:
                 lines.append('No counting-game players recorded for this month.')
-            lines += ['', 'Scores and levels shown are before the monthly reckoning. Counting levels have been reduced using the server XP reckoning. Keep counting!',
-                      '',f'<@&{NEIGHBORS_ROLE}>']
+            if is_ultra_reckoning_period(period):
+                explanation = 'Scores and levels shown are before the Ultra Reckoning. Everyone’s counting score has been reset to 0. Keep counting!'
+            else:
+                explanation = 'Scores and levels shown are before the monthly reckoning. Counting levels have been reduced using the server XP reckoning. Keep counting!'
+            lines += ['', explanation, '',f'<@&{NEIGHBORS_ROLE}>']
             with store.connect() as db:
                 db.execute("UPDATE counting_month SET status='pending' WHERE period=?",(period,))
             posted=await target.send('\n'.join(lines),nonce=nonce,allowed_mentions=discord.AllowedMentions(
