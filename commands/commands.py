@@ -5641,7 +5641,8 @@ async def special_counting_halving(client):
 @command_handler.Scheduled(time="00:01", day_of_month=2, desc="Monthly XP reset")
 async def xp_reset(client):
     # Match the monthly scheduler's local calendar, not UTC.
-    ultra_reckoning = datetime.datetime.now().month == 1
+    reckoning_date = datetime.datetime.now()
+    ultra_reckoning = reckoning_date.month == 1
     from commands.counting_scores import monthly_rewards
     try:
         await monthly_rewards(client)
@@ -5672,12 +5673,21 @@ async def xp_reset(client):
     neighbors = Neighbor.read_all_neighbors();
     from commands.monthly_community_prizes import snapshot_xp_leaderboard
     snapshot_xp_leaderboard(guild, neighbors)
+    # Only the January 2027 Ultra Reckoning clears pre-launch legacy XP.
+    # The persistent activation marker prevents a retry from erasing new earnings.
+    from custom_types import LEGACY_XP_TRACKING_FLAG
+    reset_legacy_xp = (
+        ultra_reckoning and reckoning_date.year == 2027
+        and not LEGACY_XP_TRACKING_FLAG.is_file()
+    )
     ultra_announcements = []
     for readNeighbor in neighbors:
         neighbor = Neighbor(readNeighbor.ID, readNeighbor.family);
         if ultra_reckoning:
             # Strip would retain fractional level progress; explicitly zero current XP.
             neighbor.set_XP(0);
+            if reset_legacy_xp:
+                neighbor.set_legacy_XP(0);
         else:
             cur_level = neighbor.get_level();
             strip(neighbor, levels = int(cur_level / 2));

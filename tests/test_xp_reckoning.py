@@ -36,7 +36,7 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
         marker.start()
         self.addCleanup(marker.stop)
 
-    async def run_reckoning(self, month, balances):
+    async def run_reckoning(self, month, balances, *, year=2027, reset_legacy=False):
         members = {}
         for i, xp in enumerate(balances, 1):
             member = Neighbor(i, FF_GUILD, link=False)
@@ -60,7 +60,7 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
 
         namespace = command_functions("strip", "xp_reset", namespace={
             "Neighbor": DetachedNeighbors,
-            "datetime": NS(datetime=NS(now=lambda: datetime(2027, month, 2, 0, 1))),
+            "datetime": NS(datetime=NS(now=lambda: datetime(year, month, 2, 0, 1))),
             "FF": NS(guild=FF_GUILD, bot_channel=123),
             "asyncio": NS(sleep=AsyncMock()),
         })
@@ -69,6 +69,8 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
             if month == 1 and message.startswith("<@"):
                 self.assertTrue(self.flag.is_file())
                 self.assertTrue(all(member.XP == 0 for member in members.values()))
+                if reset_legacy:
+                    self.assertTrue(all(member.legacyXP == 0 for member in members.values()))
 
         channel = NS(send=AsyncMock(side_effect=send))
         guild = NS(fetch_channel=AsyncMock(return_value=channel))
@@ -77,6 +79,7 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
         was_enabled = self.flag.is_file()
         def snapshot_before_reset(_, records):
             captured.extend(member.XP for member in records)
+            self.assertEqual([member.legacyXP for member in records], [5000 + i for i in members])
             self.assertEqual(self.flag.is_file(), was_enabled)
         snapshot = Mock(side_effect=snapshot_before_reset)
         with (
@@ -88,18 +91,33 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
             snapshot.assert_called_once()
         self.assertEqual(captured, balances, "December's leaderboard is frozen before any reset")
         for i, member in members.items():
-            self.assertEqual(member.legacyXP, 5000 + i)
+            self.assertEqual(member.legacyXP, 0 if reset_legacy else 5000 + i)
             self.assertIsNone(member.get_item_of_name("Best Level This Month"))
             self.assertIsNotNone(member.get_item_of_name("Pings Off"))
         return list(members.values())
 
-    async def test_january_sets_every_current_xp_to_exact_zero(self):
-        members = await self.run_reckoning(1, [0, 1, 71, 1000, 1000000])
+    async def test_january_2027_sets_current_and_legacy_xp_to_exact_zero(self):
+        members = await self.run_reckoning(1, [0, 1, 71, 1000, 1000000], reset_legacy=True)
         self.assertEqual([m.XP for m in members], [0] * 5)
         self.assertEqual([m.get_level() for m in members], [0] * 5)
         self.assertTrue(self.flag.is_file())
         members[0].increase_XP(700)
-        self.assertEqual((members[0].XP, members[0].legacyXP), (700, 5701))
+        self.assertEqual((members[0].XP, members[0].legacyXP), (700, 700))
+
+    async def test_january_2027_retry_never_clears_legacy_again(self):
+        await self.run_reckoning(1, [1000], reset_legacy=True)
+        members = await self.run_reckoning(1, [5000])
+        self.assertEqual((members[0].XP, members[0].legacyXP), (0, 5001))
+
+    async def test_future_ultra_reckonings_preserve_legacy_xp(self):
+        custom_types.enable_legacy_xp_tracking()
+        members = await self.run_reckoning(1, [10000], year=2028)
+        self.assertEqual((members[0].XP, members[0].legacyXP), (0, 5001))
+
+    async def test_missed_first_reset_never_clears_legacy_in_future_year(self):
+        self.assertFalse(self.flag.exists())
+        members = await self.run_reckoning(1, [10000], year=2028)
+        self.assertEqual((members[0].XP, members[0].legacyXP), (0, 5001))
 
     async def test_other_months_do_not_activate_legacy_early(self):
         await self.run_reckoning(2, [1000])
