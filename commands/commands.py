@@ -5611,10 +5611,18 @@ async def reckoning_warning(client):
         )
 
     target = await bc.send(message)
+    xp_snapshot = Neighbor.read_all_neighbors()
     await leaderboard(
         Neighbor(691338084444274728, 647883751853916162),
-        Context(target)
+        Context(target),
+        neighbors_snapshot=xp_snapshot
     )
+    # The first Ultra Reckoning creates this persistent completion marker
+    # after every current XP balance has been reset. Do not score the prior era.
+    from custom_types import LEGACY_XP_TRACKING_FLAG
+    if LEGACY_XP_TRACKING_FLAG.is_file():
+        from commands.monthly_family_xp import announce_xp_family_standings
+        await announce_xp_family_standings(guild, bc, xp_snapshot)
 
 @command_handler.Loop(hours=1, desc="Recover missed counting leaderboard announcements")
 async def recover_counting_rewards(client):
@@ -5633,7 +5641,8 @@ async def special_counting_halving(client):
 @command_handler.Scheduled(time="00:01", day_of_month=2, desc="Monthly XP reset")
 async def xp_reset(client):
     # Match the monthly scheduler's local calendar, not UTC.
-    ultra_reckoning = datetime.datetime.now().month == 1
+    reckoning_date = datetime.datetime.now()
+    ultra_reckoning = reckoning_date.month == 1
     from commands.counting_scores import monthly_rewards
     try:
         await monthly_rewards(client)
@@ -5664,12 +5673,21 @@ async def xp_reset(client):
     neighbors = Neighbor.read_all_neighbors();
     from commands.monthly_community_prizes import snapshot_xp_leaderboard
     snapshot_xp_leaderboard(guild, neighbors)
+    # Only the January 2027 Ultra Reckoning clears pre-launch legacy XP.
+    # The persistent activation marker prevents a retry from erasing new earnings.
+    from custom_types import LEGACY_XP_TRACKING_FLAG
+    reset_legacy_xp = (
+        ultra_reckoning and reckoning_date.year == 2027
+        and not LEGACY_XP_TRACKING_FLAG.is_file()
+    )
     ultra_announcements = []
     for readNeighbor in neighbors:
         neighbor = Neighbor(readNeighbor.ID, readNeighbor.family);
         if ultra_reckoning:
             # Strip would retain fractional level progress; explicitly zero current XP.
             neighbor.set_XP(0);
+            if reset_legacy_xp:
+                neighbor.set_legacy_XP(0);
         else:
             cur_level = neighbor.get_level();
             strip(neighbor, levels = int(cur_level / 2));
@@ -7860,7 +7878,7 @@ async def welcome(activator: Neighbor, context: Context):
     await context.send(random.choice(choices));
 
 @command_handler.Command(AccessType.PUBLIC, desc = "Displays a top-10 leaderboard of the Neighbors with the most XP, or other leaderboards with an argument.", generic = True)
-async def leaderboard(activator: Neighbor, context: Context):
+async def leaderboard(activator: Neighbor, context: Context, *, neighbors_snapshot=None):
 
     configure = None if not len(context.args) > 0 else context.args[0];
 
@@ -7959,7 +7977,7 @@ async def leaderboard(activator: Neighbor, context: Context):
         await context.send(res);
         return
 
-    neighbors = Neighbor.read_all_neighbors();
+    neighbors = Neighbor.read_all_neighbors() if neighbors_snapshot is None else neighbors_snapshot;
     neighbors = sorted(neighbors, key=lambda x: (x.XP if not configure == "legacy" else x.legacyXP))[::-1];
     neighbors = [x for x in neighbors if (int(x.get_family()) == context.guild.id)]
 

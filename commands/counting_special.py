@@ -16,12 +16,12 @@ LEADER_HEADER = '# Counting Game Leaderboard\n**December 4, 2026 · Special coun
 FAMILY_HEADER = '# Family Scoring\n-# Less points is better\n-# Top 5 score, top 7 place'
 
 
-def cross_country(runners, families):
+def cross_country(runners, families, *, points_tiebreak=True):
     """Seven place, five score; missing scorers receive last place, last+1, etc.
 
     Input order matches the individual leaderboard. Sixth and seventh runners
     displace opponents. Tied teams compare the sum of all seven placements,
-    then total counting points among their placers.
+    then (if enabled) total points among their placers.
     """
     teams = {family['name']: dict(name=family['name'], runners=[]) for family in families}
     field = []
@@ -40,7 +40,9 @@ def cross_country(runners, families):
         team['total_points'] = sum(r['points'] for r in roster)
         seven_penalties = range(last_place,last_place+max(0,7-len(roster)))
         team['seven_score'] = sum(r['place'] for r in roster)+sum(seven_penalties)
-        team['tie_key'] = (team['score'],team['seven_score'],-team['total_points'])
+        team['tie_key'] = (team['score'],team['seven_score'])
+        if points_tiebreak:
+            team['tie_key'] += (-team['total_points'],)
     ordered = sorted(teams.values(), key=lambda team:(*team['tie_key'],team['name']))
     previous = None
     for index, team in enumerate(ordered,1):
