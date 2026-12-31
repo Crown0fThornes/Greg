@@ -3,6 +3,7 @@ import ast
 from datetime import datetime
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -184,6 +185,116 @@ class LegacyXPTests(unittest.TestCase):
                 n = Neighbor(11, FF_GUILD)
                 n.increase_XP(15)
                 self.assertEqual((n.get_XP(), n.get_legacyXP()), (15, 715))
+
+
+class LevelUpTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        marker = patch.object(custom_types, "LEGACY_XP_TRACKING_FLAG", Path(tmp.name) / "enabled")
+        marker.start()
+        self.addCleanup(marker.stop)
+        custom_types.enable_legacy_xp_tracking()
+
+        self.neighbor = Neighbor(11, FF_GUILD, link=False)
+        self.neighbor.XP = 0
+        self.neighbor.legacyXP = 500
+        self.neighbor.inventory = []
+        self.channel = NS(send=AsyncMock())
+        self.context = NS(
+            guild=NS(
+                fetch_member=AsyncMock(return_value=NS(id=11, display_name="Test Neighbor")),
+                fetch_channel=AsyncMock(return_value=self.channel),
+            ),
+            ID_bundle=NS(bot_channel=123),
+        )
+        self.namespace = command_functions("inc_xp", "strip", namespace={
+            "Neighbor": Neighbor,
+            "Item": Item,
+            "time": time,
+            "chance": lambda _: False,
+            "random": NS(choice=lambda values: values[0]),
+        })
+
+    async def gain(self, amount):
+        await self.namespace["inc_xp"](self.neighbor, amount, self.context)
+
+    def best(self):
+        return self.neighbor.get_item_of_name("Best Level This Month")
+
+    def boosts(self):
+        return [int(item.get_value("boost"))
+                for item in self.neighbor.get_items_of_type("milestone_boost")]
+
+    async def test_first_level_up_after_reset_initializes_monthly_record(self):
+        await self.gain(100)
+        self.assertEqual(self.neighbor.XP, 100)
+        self.assertEqual(self.neighbor.legacyXP, 600)
+        self.assertEqual(self.best().get_value("level"), 1)
+        self.assertEqual(self.best().get_value("free_count"), 0)
+        self.assertEqual(self.best().get_value("hidden"), "true")
+        self.channel.send.assert_awaited_once_with("Test Neighbor has advanced to level 1!")
+
+    async def test_sublevel_gain_initializes_monthly_record_without_notification(self):
+        await self.gain(1)
+        self.assertEqual(self.best().get_value("level"), 0)
+        self.assertEqual(self.neighbor.legacyXP, 501)
+        self.channel.send.assert_not_awaited()
+
+    async def test_milestone_booster_not_awarded_again_after_spending(self):
+        level4 = Neighbor.get_XP_for_level(4) + 1
+        level5 = Neighbor.get_XP_for_level(5) + 1
+        self.neighbor.set_XP(level4)
+        self.neighbor.bestow_item(Item("Best Level This Month", "monthly", -1, level=4,
+                                      free_count=2, hidden="true"))
+        await self.gain(level5 - level4)
+        self.assertEqual(self.boosts(), [5])
+        self.assertEqual(self.best().get_value("level"), 5)
+        self.assertEqual(self.best().get_value("free_count"), 2)
+        self.assertIn("You reached level 5 so you will get 5% extra xp per message for 72 hours.",
+                      [call.args[0] for call in self.channel.send.await_args_list])
+        self.namespace["strip"](self.neighbor, xp=level5 - level4)
+        self.channel.send.reset_mock()
+        await self.gain(level5 - level4)
+        self.assertEqual(self.boosts(), [5])
+        self.assertEqual(self.channel.send.await_count, 1)
+        self.assertEqual(self.best().get_value("free_count"), 2)
+
+        # A distinct new milestone is still awarded normally.
+        level10 = Neighbor.get_XP_for_level(10) + 1
+        await self.gain(level10 - level5)
+        self.assertEqual(self.boosts(), [5, 10])
+        self.assertEqual(self.best().get_value("level"), 10)
+
+    async def test_first_milestone_after_reset_with_no_record(self):
+        level5 = Neighbor.get_XP_for_level(5) + 1
+        await self.gain(level5)
+        self.assertEqual(self.boosts(), [5])
+        self.assertEqual(self.best().get_value("level"), 5)
+        self.assertEqual(self.best().get_value("free_count"), 0)
+
+    async def test_old_monthly_record_retains_high_and_backfills_free_count(self):
+        self.neighbor.bestow_item(Item("Best Level This Month", "monthly", -1,
+                                      level=20, hidden="true"))
+        await self.gain(100)
+        self.assertEqual(self.best().get_value("level"), 20)
+        self.assertEqual(self.best().get_value("free_count"), 0)
+        self.assertEqual(self.boosts(), [])
+
+    async def test_discord_announcement_failure_cannot_duplicate_or_lose_award(self):
+        level4 = Neighbor.get_XP_for_level(4) + 1
+        level5 = Neighbor.get_XP_for_level(5) + 1
+        self.neighbor.set_XP(level4)
+        self.channel.send.side_effect = RuntimeError("Discord unavailable")
+        with self.assertRaises(RuntimeError):
+            await self.gain(level5 - level4)
+        self.assertEqual(self.boosts(), [5])
+        self.assertEqual(self.best().get_value("level"), 5)
+
+        self.namespace["strip"](self.neighbor, xp=level5 - level4)
+        self.channel.send.side_effect = None
+        await self.gain(level5 - level4)
+        self.assertEqual(self.boosts(), [5])
 
 
 if __name__ == "__main__":

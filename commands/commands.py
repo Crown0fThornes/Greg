@@ -2179,19 +2179,6 @@ async def message_xp(context: Context):
         with open("recent messages", 'w') as file:
             file.write(' '.join(words))
 
-    best_this_month = neighbor.get_item_of_name("Best Level This Month");
-    if best_this_month:
-        if neighbor.get_level() > int(best_this_month.get_value("level")):
-            best_this_month.update_value("level", neighbor.get_level());
-            try:
-                free_count = best_this_month.get_value("free_count");
-            except:
-                best_this_month.add_value("free_count", 0);
-            neighbor.update_item(best_this_month);
-    else:
-        best_this_month = Item("Best Level This Month", "monthly", -1, level = neighbor.get_level(), free_count = 0, hidden = "true");
-        neighbor.bestow_item(best_this_month);
-
 @command_handler.Uncontested(type = "REACTION", desc = "Incrememnts a Neighbor's server XP each time they send a reaction.", priority = 2, generic = True)
 async def reaction_xp(context: Context):
 
@@ -10253,12 +10240,41 @@ async def inc_xp(neighbor: Neighbor, amount, context=None):
     neighbor.increase_XP(amount);
     new_lvl = neighbor.get_level();
 
-    if new_lvl > cur_lvl:
-        best_this_month = neighbor.get_item_of_name("Best Level This Month");
-        best_this_month = int(best_this_month.get_value("level"))
-        if new_lvl > best_this_month:
-            best_this_month = new_lvl;
+    # Record monthly highs for every XP source, including the first credit
+    # after a reckoning. Persist the high before any Discord sends so spending
+    # XP or concurrent level-ups cannot award the same milestone twice.
+    best_this_month = neighbor.get_item_of_name("Best Level This Month");
+    if best_this_month is None:
+        previous_best = cur_lvl
+        best_this_month = Item("Best Level This Month", "monthly", -1,
+                               level=max(cur_lvl, new_lvl), free_count=0, hidden="true")
+        neighbor.bestow_item(best_this_month)
+    else:
+        try:
+            recorded_best = int(best_this_month.get_value("level"))
+        except (KeyError, TypeError, ValueError):
+            recorded_best = cur_lvl
+        previous_best = max(cur_lvl, recorded_best)
+        new_best = max(previous_best, new_lvl)
+        changed = False
+        if "level" not in best_this_month.values:
+            best_this_month.add_value("level", new_best)
+            changed = True
+        elif str(best_this_month.get_value("level")) != str(new_best):
+            best_this_month.update_value("level", new_best)
+            changed = True
+        if "free_count" not in best_this_month.values:
+            best_this_month.add_value("free_count", 0)
+            changed = True
+        if changed:
+            neighbor.update_item(best_this_month)
 
+    milestone_earned = new_lvl in (5, 10, 20, 30, 50, 100) and new_lvl > previous_best
+    if milestone_earned:
+        boost = Item("Milestone Boost", "milestone_boost", int(time.time() + 259200), boost = new_lvl);
+        neighbor.bestow_item(boost);
+
+    if new_lvl > cur_lvl:
         target = await context.guild.fetch_channel(context.ID_bundle.bot_channel);
 
         if not neighbor.get_item_of_name("Hype Man") is None:
@@ -10275,11 +10291,9 @@ async def inc_xp(neighbor: Neighbor, amount, context=None):
         else:
             await target.send(name + " has advanced to level " + str(new_lvl) + "!");
 
-        if (new_lvl == 5 or new_lvl == 10 or new_lvl == 20 or new_lvl == 30 or new_lvl == 50 or new_lvl == 100) and best_this_month == new_lvl:
+        if milestone_earned:
             await target.send("You have also reached a milestone level for the first time this month! Congratulations.")
             await target.send(f"You reached level {new_lvl} so you will get {new_lvl}% extra xp per message for 72 hours.")
-            boost = Item("Milestone Boost", "milestone_boost", int(time.time() + 259200), boost = new_lvl);
-            neighbor.bestow_item(boost);
 
 
 _CARNIVAL_REVIEW_CHANNEL_ID = 1342334494048387082
