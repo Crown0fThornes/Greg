@@ -878,7 +878,7 @@ async def april_fools(activator: Neighbor, context: Context):
             neighbor.vacate_item(valentines_item);
         
 
-@command_handler.Loop(hours=1)
+# Retired May 2026 50/50 raffle. Kept for historical reference, not scheduled.
 async def fiftyfifty(client):
     import gspread
     import asyncio
@@ -5595,7 +5595,10 @@ async def reckoning_warning(client):
     guild = client.get_guild(FF.guild)
     bc = await guild.fetch_channel(FF.bot_channel)
 
-    if datetime.datetime.now().month == 1:
+    # Use the same local calendar date as the scheduler, including when
+    # a UTC host announces before the new month begins in FF server time.
+    announcement_date = datetime.datetime.now()
+    if announcement_date.month == 1:
         message = (
             "**The Ultra Reckoning is upon you! @everyone**\n"
             "In one day, the Ultra Reckoning will ensue. To start the new year on a level playing field, everyone's current XP will be reset to 0!\n\n"
@@ -5612,6 +5615,14 @@ async def reckoning_warning(client):
 
     target = await bc.send(message)
     xp_snapshot = Neighbor.read_all_neighbors()
+    # Freeze the prize pool from the announced top ten, before anyone spends
+    # their levels during the shopping window. Never resnapshot at the reset.
+    from commands.monthly_community_prizes import snapshot_xp_leaderboard
+    try:
+        snapshot_xp_leaderboard(guild, xp_snapshot, now=announcement_date)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Could not save announced XP prize leaderboard')
     await leaderboard(
         Neighbor(691338084444274728, 647883751853916162),
         Context(target),
@@ -5671,8 +5682,6 @@ async def xp_reset(client):
         await bc.send(f"{5-i}...");
         await asyncio.sleep(5);
     neighbors = Neighbor.read_all_neighbors();
-    from commands.monthly_community_prizes import snapshot_xp_leaderboard
-    snapshot_xp_leaderboard(guild, neighbors)
     # Only the January 2027 Ultra Reckoning clears pre-launch legacy XP.
     # The persistent activation marker prevents a retry from erasing new earnings.
     from custom_types import LEGACY_XP_TRACKING_FLAG

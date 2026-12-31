@@ -86,8 +86,14 @@ async def draw(guild,start,end):
 
 
 def snapshot_xp_leaderboard(guild,neighbors,*,now=None,path=PATH):
-    """Freeze the official top ten before reckoning; retries never replace it."""
-    start,_=previous_month(now or datetime.now(timezone.utc))
+    """Freeze the announced top ten for the previous reckoning month.
+
+    The warning runs on the host's local calendar, not fixed UTC-4. Use the
+    announcement's calendar month so a UTC-host January 1 warning always
+    freezes December's prize pool. Retries never replace the original pool.
+    """
+    announced_at=now or datetime.now()
+    start=(announced_at.replace(day=1)-timedelta(days=1)).replace(day=1)
     ranked=sorted(neighbors,key=lambda neighbor:neighbor.XP)[::-1]
     entries=[]
     for neighbor in ranked:
