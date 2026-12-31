@@ -75,21 +75,14 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
         channel = NS(send=AsyncMock(side_effect=send))
         guild = NS(fetch_channel=AsyncMock(return_value=channel))
         client = NS(get_guild=lambda _: guild)
-        captured = []
-        was_enabled = self.flag.is_file()
-        def snapshot_before_reset(_, records):
-            captured.extend(member.XP for member in records)
-            self.assertEqual([member.legacyXP for member in records], [5000 + i for i in members])
-            self.assertEqual(self.flag.is_file(), was_enabled)
-        snapshot = Mock(side_effect=snapshot_before_reset)
+        snapshot = Mock(side_effect=AssertionError("Reset must not create or replace prize eligibility"))
         with (
             patch.object(counting_scores, "monthly_rewards", new=AsyncMock()) as monthly,
             patch.object(monthly_community_prizes, "snapshot_xp_leaderboard", snapshot),
         ):
             await namespace["xp_reset"](client)
             monthly.assert_awaited_once_with(client)
-            snapshot.assert_called_once()
-        self.assertEqual(captured, balances, "December's leaderboard is frozen before any reset")
+            snapshot.assert_not_called()
         for i, member in members.items():
             self.assertEqual(member.legacyXP, 0 if reset_legacy else 5000 + i)
             self.assertIsNone(member.get_item_of_name("Best Level This Month"))
@@ -175,8 +168,13 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
                 "Context": lambda target: target,
                 "leaderboard": leaderboard,
             })
-            with patch.object(monthly_family_xp, "announce_xp_family_standings", new=AsyncMock()) as announce:
+            with (
+                patch.object(monthly_family_xp, "announce_xp_family_standings", new=AsyncMock()) as announce,
+                patch.object(monthly_community_prizes, "snapshot_xp_leaderboard") as prize_snapshot,
+            ):
                 await namespace["reckoning_warning"](NS(get_guild=lambda _: guild))
+                prize_snapshot.assert_called_once_with(guild, snapshot, now=datetime(year, month, 1, 0, 1))
+                self.assertIs(prize_snapshot.call_args.args[1], snapshot)
                 if activated:
                     announce.assert_awaited_once_with(guild, channel, snapshot)
                 else:
