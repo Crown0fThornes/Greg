@@ -130,7 +130,20 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
             "In one day, the Ultra Reckoning will ensue. To start the new year on a level playing field, everyone's current XP will be reset to 0!\n\n"
             "It may be wise to spend your levels before the Ultra Reckoning, and I have plenty of great deals in my `$rss`!"
         )
-        for month, expected in [(1, annual), (2, regular), (12, regular)]:
+        # Before the inaugural Ultra Reckoning, never score old XP.
+        # After it completes, all subsequent monthly warnings (including
+        # future January warnings) include the family standings.
+        for year, month, expected, activated in [
+            (2027, 1, annual, False),
+            (2027, 2, regular, False),  # missed reset: don't score old XP
+            (2027, 2, regular, True),
+            (2027, 12, regular, True),
+            (2028, 1, annual, True),
+        ]:
+            if activated:
+                custom_types.enable_legacy_xp_tracking()
+            else:
+                self.flag.unlink(missing_ok=True)
             channel = NS(send=AsyncMock(return_value="warning"))
             guild = NS(fetch_channel=AsyncMock(return_value=channel))
             snapshot = [object()]
@@ -139,19 +152,22 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
             leaderboard = AsyncMock()
             namespace = command_functions("reckoning_warning", namespace={
                 "Neighbor": leader,
-                "datetime": NS(datetime=NS(now=lambda: datetime(2027, month, 1, 0, 1))),
+                "datetime": NS(datetime=NS(now=lambda: datetime(year, month, 1, 0, 1))),
                 "FF": NS(guild=FF_GUILD, bot_channel=123),
                 "Context": lambda target: target,
                 "leaderboard": leaderboard,
             })
             with patch.object(monthly_family_xp, "announce_xp_family_standings", new=AsyncMock()) as announce:
                 await namespace["reckoning_warning"](NS(get_guild=lambda _: guild))
-                announce.assert_awaited_once_with(guild, channel, snapshot)
+                if activated:
+                    announce.assert_awaited_once_with(guild, channel, snapshot)
+                else:
+                    announce.assert_not_awaited()
             channel.send.assert_awaited_once_with(expected)
             leaderboard.assert_awaited_once()
             self.assertIs(leaderboard.call_args.kwargs["neighbors_snapshot"], snapshot)
             leader.read_all_neighbors.assert_called_once_with()
-            self.assertFalse(self.flag.exists(), "the warning must not activate tracking")
+            self.assertEqual(self.flag.exists(), activated, "the warning must not change activation")
 
 
 class LegacyXPTests(unittest.TestCase):

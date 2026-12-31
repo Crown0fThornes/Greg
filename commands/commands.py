@@ -5617,8 +5617,12 @@ async def reckoning_warning(client):
         Context(target),
         neighbors_snapshot=xp_snapshot
     )
-    from commands.monthly_family_xp import announce_xp_family_standings
-    await announce_xp_family_standings(guild, bc, xp_snapshot)
+    # The first Ultra Reckoning creates this persistent completion marker
+    # after every current XP balance has been reset. Do not score the prior era.
+    from custom_types import LEGACY_XP_TRACKING_FLAG
+    if LEGACY_XP_TRACKING_FLAG.is_file():
+        from commands.monthly_family_xp import announce_xp_family_standings
+        await announce_xp_family_standings(guild, bc, xp_snapshot)
 
 @command_handler.Loop(hours=1, desc="Recover missed counting leaderboard announcements")
 async def recover_counting_rewards(client):
