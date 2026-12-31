@@ -5611,10 +5611,14 @@ async def reckoning_warning(client):
         )
 
     target = await bc.send(message)
+    xp_snapshot = Neighbor.read_all_neighbors()
     await leaderboard(
         Neighbor(691338084444274728, 647883751853916162),
-        Context(target)
+        Context(target),
+        neighbors_snapshot=xp_snapshot
     )
+    from commands.monthly_family_xp import announce_xp_family_standings
+    await announce_xp_family_standings(guild, bc, xp_snapshot)
 
 @command_handler.Loop(hours=1, desc="Recover missed counting leaderboard announcements")
 async def recover_counting_rewards(client):
@@ -7860,7 +7864,7 @@ async def welcome(activator: Neighbor, context: Context):
     await context.send(random.choice(choices));
 
 @command_handler.Command(AccessType.PUBLIC, desc = "Displays a top-10 leaderboard of the Neighbors with the most XP, or other leaderboards with an argument.", generic = True)
-async def leaderboard(activator: Neighbor, context: Context):
+async def leaderboard(activator: Neighbor, context: Context, *, neighbors_snapshot=None):
 
     configure = None if not len(context.args) > 0 else context.args[0];
 
@@ -7959,7 +7963,7 @@ async def leaderboard(activator: Neighbor, context: Context):
         await context.send(res);
         return
 
-    neighbors = Neighbor.read_all_neighbors();
+    neighbors = Neighbor.read_all_neighbors() if neighbors_snapshot is None else neighbors_snapshot;
     neighbors = sorted(neighbors, key=lambda x: (x.XP if not configure == "legacy" else x.legacyXP))[::-1];
     neighbors = [x for x in neighbors if (int(x.get_family()) == context.guild.id)]
 

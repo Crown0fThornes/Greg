@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import custom_types
 from custom_types import Neighbor, Item
-from commands import counting_scores, monthly_community_prizes
+from commands import counting_scores, monthly_community_prizes, monthly_family_xp
 
 SOURCE = Path(__file__).resolve().parents[1] / "commands" / "commands.py"
 FF_GUILD = 647883751853916162
@@ -133,17 +133,24 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
         for month, expected in [(1, annual), (2, regular), (12, regular)]:
             channel = NS(send=AsyncMock(return_value="warning"))
             guild = NS(fetch_channel=AsyncMock(return_value=channel))
+            snapshot = [object()]
+            leader = Mock()
+            leader.read_all_neighbors.return_value = snapshot
             leaderboard = AsyncMock()
             namespace = command_functions("reckoning_warning", namespace={
-                "Neighbor": Mock(),
+                "Neighbor": leader,
                 "datetime": NS(datetime=NS(now=lambda: datetime(2027, month, 1, 0, 1))),
                 "FF": NS(guild=FF_GUILD, bot_channel=123),
                 "Context": lambda target: target,
                 "leaderboard": leaderboard,
             })
-            await namespace["reckoning_warning"](NS(get_guild=lambda _: guild))
+            with patch.object(monthly_family_xp, "announce_xp_family_standings", new=AsyncMock()) as announce:
+                await namespace["reckoning_warning"](NS(get_guild=lambda _: guild))
+                announce.assert_awaited_once_with(guild, channel, snapshot)
             channel.send.assert_awaited_once_with(expected)
             leaderboard.assert_awaited_once()
+            self.assertIs(leaderboard.call_args.kwargs["neighbors_snapshot"], snapshot)
+            leader.read_all_neighbors.assert_called_once_with()
             self.assertFalse(self.flag.exists(), "the warning must not activate tracking")
 
 
