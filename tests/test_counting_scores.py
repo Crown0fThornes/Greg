@@ -1,4 +1,5 @@
 import ast
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
@@ -58,25 +59,58 @@ class ScoreTests(unittest.TestCase):
     def test_monthly_floor_and_idempotence_preserve_round(self):
         self.award(1,1,25)
         self.award(2,2,-5)
-        scores.roll(self.store,'2027-01',self.boundary)
-        scores.roll(self.store,'2027-01',self.boundary)
+        boundary=self.boundary.replace(month=2)
+        scores.roll(self.store,'2027-02',boundary)
+        scores.roll(self.store,'2027-02',boundary)
         self.assertEqual(scores.score(self.store,1),46)
         self.assertEqual(scores.score(self.store,2),-5)
         self.assertEqual(self.store.load(CHANNEL_ID),self.state)
 
-    def test_posts_after_cutoff_are_not_halved(self):
+    def test_ultra_reckoning_zeroes_positive_and_negative_scores_preserves_snapshot_and_round(self):
+        self.award(1,1,12500)
+        self.award(2,2,-550)
+        self.award(3,3,1)
+        scores.roll(self.store,'2027-01',self.boundary)
+        scores.roll(self.store,'2027-01',self.boundary)
+        self.assertEqual([scores.score(self.store,uid) for uid in (1,2,3)],[0,0,0])
+        self.assertEqual(self.store.load(CHANNEL_ID),self.state)
+        with self.store.connect() as db:
+            snapshot=json.loads(db.execute("SELECT snapshot FROM counting_month WHERE period='2027-01'").fetchone()[0])
+            self.assertEqual(snapshot,[[1,12500],[3,1],[2,-550]])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM counting_event").fetchone()[0],3)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM counting_score WHERE dirty=1").fetchone()[0],3)
+
+    def test_posts_at_and_after_ultra_reckoning_cutoff_survive_late_replay(self):
         self.award(1,1,20)
         self.award(2,1,6,self.boundary+timedelta(hours=1))
         scores.roll(self.store,'2027-01',self.boundary)
-        self.assertEqual(scores.score(self.store,1),57)
+        self.assertEqual(scores.score(self.store,1),6)
         self.award(3,1,6,self.boundary-timedelta(hours=1))
-        self.assertEqual(scores.score(self.store,1),51)
+        self.assertEqual(scores.score(self.store,1),6)
+        self.award(4,1,4,self.boundary)
+        scores.roll(self.store,'2027-01',self.boundary)
+        self.assertEqual(scores.score(self.store,1),10)
 
-    def test_missed_months_apply_each_halving_once(self):
+    def test_missed_months_apply_annual_reset_then_each_halving_once(self):
         self.award(1,1,101)
-        for period,cutoff in scores.cutoffs(datetime(2027,3,3,tzinfo=timezone.utc)):
-            scores.roll(self.store,period,cutoff)
-        self.assertEqual(scores.score(self.store,1),186)
+        self.award(2,1,200,self.boundary+timedelta(days=1))
+        self.award(3,1,20,self.boundary.replace(month=2)+timedelta(days=1))
+        self.award(4,1,7,self.boundary.replace(month=3)+timedelta(days=1))
+        for _ in range(2):
+            for period,cutoff in scores.cutoffs(datetime(2027,3,4,tzinfo=timezone.utc)):
+                scores.roll(self.store,period,cutoff)
+        self.assertEqual(scores.score(self.store,1),scores.reckoning_score(scores.reckoning_score(200)+20)+7)
+
+    def test_annual_period_repeats_each_january_but_special_reductions_unchanged(self):
+        for period in ('2027-01','2028-01','2029-01'):
+            self.assertTrue(scores.is_ultra_reckoning_period(period))
+        for period in ('2027-02','2027-11','special-2026-12-04','special-2027-01'):
+            self.assertFalse(scores.is_ultra_reckoning_period(period))
+        self.award(1,1,250)
+        scores.roll(self.store,'2027-01',self.boundary)
+        self.award(2,1,1000,self.boundary+timedelta(days=1))
+        scores.roll(self.store,'2028-01',self.boundary.replace(year=2028))
+        self.assertEqual(scores.score(self.store,1),0)
 
     def test_signed_levels_use_exact_neighbor_profile_curve(self):
         from custom_types import Neighbor
@@ -182,7 +216,24 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([user.id for user in target.send.call_args.kwargs['allowed_mentions'].users],list(range(12,2,-1)))
         self.assertNotIn('🔥',text)
         self.assertNotIn('[F]',text)
-        self.assertEqual(scores.score(self.store,12),175)
+        self.assertEqual(scores.score(self.store,12),0)
+        self.assertIn('Scores and levels shown are before the Ultra Reckoning. Everyone’s counting score has been reset to 0. Keep counting!',text)
+
+    async def test_regular_monthly_announcement_preserves_original_wording(self):
+        target=NS(send=AsyncMock(return_value=NS(id=900)))
+        guild=NS(fetch_channel=AsyncMock(return_value=target),
+                 get_member=lambda uid:NS(display_name='Player',bot=False))
+        client=NS(get_guild=lambda gid:guild,user=NS(id=99))
+        with patch('commands.counting_game._games',{}):
+            await scores.monthly_rewards(client,store=self.store,now=self.boundary)
+            self.store.save(self.state,score_event=dict(message_id=21,user_id=1,delta=1000,
+                occurred=(self.boundary+timedelta(days=1)).timestamp(),milestone=False))
+            await scores.monthly_rewards(client,store=self.store,now=self.boundary.replace(month=2))
+        self.assertEqual(target.send.await_count,2)
+        text=target.send.call_args.args[0]
+        self.assertIn('**January 2027**',text)
+        self.assertIn('Scores and levels shown are before the monthly reckoning. Counting levels have been reduced using the server XP reckoning. Keep counting!',text)
+        self.assertEqual(scores.score(self.store,1),scores.reckoning_score(1000))
 
     async def test_uncertain_announcement_is_recovered_without_reposting_or_rehalving(self):
         self.store.save(self.state,score_event=dict(message_id=1,user_id=1,delta=25,
@@ -201,9 +252,11 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
         with patch('commands.counting_game._games',{}):
             with self.assertRaises(OSError):
                 await scores.monthly_rewards(client,store=self.store,now=self.boundary)
-            await scores.monthly_rewards(client,store=self.store,now=self.boundary)
+            self.store.save(self.state,score_event=dict(message_id=2,user_id=1,delta=7,
+                occurred=(self.boundary+timedelta(seconds=1)).timestamp(),milestone=False))
+            await scores.monthly_rewards(client,store=self.store,now=self.boundary+timedelta(seconds=2))
         target.send.assert_awaited_once()
-        self.assertEqual(scores.score(self.store,1),46)
+        self.assertEqual(scores.score(self.store,1),7)
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT status FROM counting_month').fetchone()[0],'sent')
 
