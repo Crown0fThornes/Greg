@@ -38,7 +38,7 @@ def event(message,kind,*,value=0,expected=0):
     elif kind=='deleted':
         points=-10
     else:
-        points=-(10+abs(value)+expected)
+        points=-(5*expected+5*abs(value))
     created=getattr(message,'created_at',None) or discord.utils.snowflake_time(message.id)
     return dict(message_id=message.id,user_id=message.author.id,delta=points,
                 occurred=created.timestamp(),milestone=kind=='valid' and milestone(value))

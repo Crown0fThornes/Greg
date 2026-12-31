@@ -38,8 +38,9 @@ class ScoreTests(unittest.TestCase):
     def test_awards_and_penalties(self):
         message=NS(id=1,author=NS(id=2),created_at=self.boundary)
         for kind,value,expected,want in [('valid',2,0,12),('valid',10,0,110),
-                ('valid',2000,0,2100),('deleted',0,0,-10),('ended',5,3,-18),
-                ('ended',-50,3,-63),('ended',3,3,-16)]:
+                ('valid',2000,0,2100),('deleted',0,0,-10),('ended',5,3,-40),
+                ('ended',-50,3,-265),('ended',3,3,-30),('ended',99,100,-995),
+                ('ended',100,100,-1000),('ended',1,100,-505),('ended',0,100,-500)]:
             self.assertEqual(scores.event(message,kind,value=value,expected=expected)['delta'],want)
 
     def test_duplicate_delivery_does_not_double_points_or_reactions(self):
@@ -171,13 +172,13 @@ class AsyncScoreTests(unittest.IsolatedAsyncioTestCase):
         channel.add('2',1)
         channel.add('hello',2)
         channel.add('3',2)
-        channel.add('4',2)  # Same author ends round: -(10+4+4).
+        channel.add('4',2)  # Same author ends round: -(5*4+5*4).
         game=CountingGame(channel,99,self.store)
         try:
             await game.recover()
             await game.recover()
             self.assertEqual(scores.score(self.store,1),12)
-            self.assertEqual(scores.score(self.store,2),-15)
+            self.assertEqual(scores.score(self.store,2),-37)
         finally:
             await game.shutdown()
 
