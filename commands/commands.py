@@ -481,6 +481,29 @@ async def sync_farmmas_emojis(client):
     message = await channel.fetch_message(MESSAGE_ID)
     await reconcile(message, set_nick)
 
+@command_handler.Loop(minutes=15, desc="Refresh Council instruction achievements")
+async def sync_council_instruction_achievements(client):
+    from commands.council_instruction_achievements import coordinator
+    guild = client.get_guild(FF.guild)
+    if guild is not None:
+        await coordinator.refresh(guild, set_nick)
+
+
+@command_handler.Command(AccessType.PRIVILEGED, desc="Check your Council instruction progress")
+async def councilprogress(activator: Neighbor, context: Context):
+    from commands.council_instruction_achievements import (
+        BADGE_NAME, coordinator, earned_level, format_progress, is_council,
+    )
+    if context.guild.id != FF.guild or not is_council(context.author):
+        return
+    catalog = await coordinator.refresh(context.guild, set_nick)
+    if catalog is None:
+        await context.send("I couldn't verify the instruction steps just now. Try again soon.", reply=True)
+        return
+    level = earned_level(activator.get_item_of_name(BADGE_NAME))
+    await context.send(format_progress(catalog, activator.ID, level), reply=True)
+
+
 # @command_handler.Loop(hours=1)
 async def free_money(client):
     guild = client.get_guild(647883751853916162)
@@ -10169,6 +10192,13 @@ async def set_nick(user, guild, was_changed = False):
                 return float(item.values.get("awarded_at") or 0)
             except (TypeError, ValueError):
                 return 0
+
+        # A permanent Council achievement is separate from the three LTO
+        # reward slots, but still respects the member's $emojis choices.
+        for item in list(to_add):
+            if item.values.get("council_instruction_level") is not None:
+                event_emojis.append(item.get_value("emoji"))
+                to_add.remove(item)
 
         # Later inventory entries break ties for awards in the same second.
         # Legacy items with no award timestamp sort behind dated awards.

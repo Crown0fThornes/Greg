@@ -106,6 +106,19 @@ class NicknameTests(unittest.IsolatedAsyncioTestCase):
         nick = await self.render()
         self.assertEqual(nick, "[P] Lincoln 🐇🎁🌷")
 
+    async def test_permanent_council_achievement_does_not_displace_lto_emojis(self):
+        self.items.append(Item("Council Instruction Achievement", "event_emoji", -1,
+                               emoji="🐔", display="True", council_instruction_level=5))
+        for emoji in ("🎂", "🌷", "🎁"):
+            self.reward(emoji)
+        self.assertEqual(await self.render(), "[P] Lincoln 🐔🎁🌷🎂")
+
+    async def test_council_achievement_respects_hidden_choice(self):
+        self.items.append(Item("Council Instruction Achievement", "event_emoji", -1,
+                               emoji="🐓", display="False", council_instruction_level=6))
+        self.reward("🎁")
+        self.assertEqual(await self.render(), "[P] Lincoln 🎁")
+
     async def test_event_emojis_use_award_time_instead_of_expiration(self):
         now = int(time.time())
         for emoji, awarded_at, expires_in in (
