@@ -39,6 +39,10 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(emoji=emoji):
                 self.assertIsNotNone(self.error(emoji))
 
+    def test_council_achievement_emojis_are_reserved(self):
+        for emoji in ("🥚", "🐣", "🐤", "🐥", "🐔", "🐓"):
+            self.assertIsNotNone(self.error(emoji))
+
     def test_event_emoji_overlap_is_allowed(self):
         for emoji in ('🎂', '🍁', '🐲', '🍂', '🎃', '🎡', '👩‍🌾', '1️⃣'):
             self.assertIsNone(self.error(emoji), emoji)

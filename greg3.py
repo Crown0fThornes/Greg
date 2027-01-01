@@ -317,6 +317,10 @@ async def on_raw_reaction_add(reaction):
     except discord.NotFound:
         # A second reaction can arrive just after staff removed the queue card.
         return
+    if RUN_AUTO_COMMANDS and str(reaction.emoji) == "✅":
+        from commands.council_instruction_achievements import coordinator, rank_of
+        if context.guild.id == FF.guild and rank_of(context.channel) is not None:
+            coordinator.request(context.guild, commands.set_nick)
     context.author = context.message.author;
     context.user = reaction.member;
     context.ID_bundle = FF if context.guild.id == FF.guild else PHOENIX;
@@ -332,8 +336,30 @@ async def on_raw_reaction_add(reaction):
 async def on_raw_reaction_remove(reaction):
     if reaction.channel_id == CHANNEL_ID_DONT_RESPOND:
         return
+    if RUN_AUTO_COMMANDS and str(reaction.emoji) == "✅":
+        _refresh_council_instructions(reaction)
     from ticket_flow import on_assignment_removed
     await on_assignment_removed(client, reaction, FF)
+
+
+def _refresh_council_instructions(payload):
+    if not RUN_AUTO_COMMANDS or payload.channel_id == CHANNEL_ID_DONT_RESPOND:
+        return
+    from commands.council_instruction_achievements import coordinator
+    guild = client.get_guild(payload.guild_id)
+    if coordinator.relevant_channel(guild, payload.channel_id):
+        coordinator.request(guild, commands.set_nick)
+
+
+@client.event
+async def on_raw_reaction_clear(payload):
+    _refresh_council_instructions(payload)
+
+
+@client.event
+async def on_raw_reaction_clear_emoji(payload):
+    if str(payload.emoji) == "✅":
+        _refresh_council_instructions(payload)
 
 
 @client.event
@@ -507,12 +533,14 @@ async def on_raw_message_edit(payload):
 async def on_raw_message_delete(payload):
     from commands.reaction_roles import reaction_roles
     reaction_roles.invalidate(payload.guild_id, payload.channel_id)
+    _refresh_council_instructions(payload)
 
 
 @client.event
 async def on_raw_bulk_message_delete(payload):
     from commands.reaction_roles import reaction_roles
     reaction_roles.invalidate(payload.guild_id, payload.channel_id)
+    _refresh_council_instructions(payload)
 
 
 def reaction_roles_enabled():
