@@ -488,7 +488,10 @@ async def silo_thief(client):
             
             for neighbor_id in neighbors_to_steal_from:
                 
-                neighbor = Neighbor(neighbor_id,647883751853916162);
+                # Thief victims may have departed FF. Read their existing
+                # security without creating a new Neighbor/XP database record.
+                neighbor = Neighbor(neighbor_id,647883751853916162, link=False);
+                neighbor.pull()
                 if neighbor.get_item_of_name("Silo Security Lvl 2"):
                     if commands.chance(4,3):
                         await bot_channel.send(f"The thief has come to town and attempted to steal from <@{neighbor_id}>'s silo!\n\n🔐🔐🔐 But she couldn't crack the password! Your crops are safe! 🔐🔐🔐")
@@ -497,7 +500,9 @@ async def silo_thief(client):
                 percentage_to_take = random.uniform(0.28,0.38)
                 
                 taken_total = 0
+                unprotected_total = 0
                 original_total = 0;
+                has_security = bool(neighbor.get_item_of_name("Silo Security Lvl 1"))
                 
                 cursor.execute("SELECT * FROM silo WHERE neighbor_ID = ?", (neighbor_id,))
                 row = cursor.fetchone()
@@ -507,27 +512,14 @@ async def silo_thief(client):
                 any_crops_leftover = False;
                 for crop_name, quantity in record.items():
                     
-                    original_total += quantity;
-                    
-                    if not quantity > 0:
-                        continue;
-                    has_security = False;
-                    if neighbor.get_item_of_name("Silo Security Lvl 1"):
-                        has_security = True;
-                    
-                    if has_security:
-                        if quantity < 5:
-                            quantity_to_take = quantity
-                        else:
-                            quantity_to_take = floor(quantity * (percentage_to_take/2))
-                            any_crops_leftover = True;
-                    else:
-                        if quantity < 10:
-                            quantity_to_take = quantity
-                        else:
-                            quantity_to_take = floor(quantity * percentage_to_take)
-                            any_crops_leftover = True;
-                        
+                    if quantity <= 0:
+                        continue
+                    original_total += quantity
+                    unprotected_total += min(quantity, max(10, floor(quantity * percentage_to_take)))
+                    minimum = 5 if has_security else 10
+                    rate = percentage_to_take / 2 if has_security else percentage_to_take
+                    quantity_to_take = min(quantity, max(minimum, floor(quantity * rate)))
+                    any_crops_leftover |= quantity_to_take < quantity
                     taken_total += quantity_to_take
                     
                     update_silo(neighbor_id, crop_name,-quantity_to_take)
@@ -542,7 +534,7 @@ async def silo_thief(client):
                 percentage_taken = taken_total / original_total;
                         
                 if has_security:
-                    await bot_channel.send(f"The thief has come to town and taken ~{percentage_taken*100:0.0f}% of <@{neighbor_id}>'s crops!\n😮‍💨 Good thing the Strongman was there to prevent her from stealing {percentage_taken*2*100:0.0f}%!")
+                    await bot_channel.send(f"The thief has come to town and taken ~{percentage_taken*100:0.0f}% of <@{neighbor_id}>'s crops!\n😮‍💨 Good thing the Strongman was there to prevent her from stealing {(unprotected_total - taken_total) / original_total * 100:0.0f}%!")
                 else:
                     await bot_channel.send(f"The thief has come to town and taken ~{percentage_taken*100:0.0f}% of <@{neighbor_id}>'s crops!")
             

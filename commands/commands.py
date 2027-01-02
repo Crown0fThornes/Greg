@@ -5705,6 +5705,15 @@ async def xp_reset(client):
         await bc.send(f"{5-i}...");
         await asyncio.sleep(5);
     neighbors = Neighbor.read_all_neighbors();
+    # Capture actual levels before the reset, never the newly stripped XP.
+    # Cleanup is optional housekeeping: failures cannot block the Reckoning.
+    from commands.inactive_xp_cleanup import observe_reckoning, prune_if_due
+    cleanup_state = None
+    try:
+        cleanup_state = observe_reckoning(neighbors, reckoning_date)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not record inactive XP Reckoning history")
     # Only the January 2027 Ultra Reckoning clears pre-launch legacy XP.
     # The persistent activation marker prevents a retry from erasing new earnings.
     from custom_types import LEGACY_XP_TRACKING_FLAG
@@ -5740,6 +5749,11 @@ async def xp_reset(client):
         for announcement in ultra_announcements:
             await bc.send(announcement)
     await bc.send("That feels much better! All done. #sorrynotsorry")
+    try:
+        await prune_if_due(guild, cleanup_state, reckoning_date)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Inactive XP cleanup skipped; keeping records")
 
 @command_handler.Command(AccessType.PRIVILEGED, desc="Configure Farmmas gifts: $farmmasgifts help")
 async def farmmasgifts(activator: Neighbor, context: Context):
