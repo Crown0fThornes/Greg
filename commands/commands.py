@@ -10007,7 +10007,10 @@ def _nickname_with_event_emojis(nickname, event_emojis):
 async def set_nick(user, guild, was_changed = False):
     member = guild.get_member(user.id)
     if member is None:
-        return
+        # A member fetched directly from Discord needn't be in the cache.
+        # Accept that member if it belongs to this guild.
+        if getattr(getattr(user, "guild", None), "id", None) != guild.id:
+            return
 
     neighbor = Neighbor(user.id, guild.id);
     neighbor.expire_items()

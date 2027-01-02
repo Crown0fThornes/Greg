@@ -317,8 +317,8 @@ async def on_raw_reaction_add(reaction):
     except discord.NotFound:
         # A second reaction can arrive just after staff removed the queue card.
         return
-    if RUN_AUTO_COMMANDS and str(reaction.emoji) == "✅":
-        from commands.council_instruction_achievements import coordinator, rank_of
+    from commands.council_instruction_achievements import coordinator, is_check, rank_of
+    if RUN_AUTO_COMMANDS and is_check(reaction.emoji):
         if context.guild.id == FF.guild and rank_of(context.channel) is not None:
             coordinator.request(context.guild, commands.set_nick)
     context.author = context.message.author;
@@ -336,7 +336,8 @@ async def on_raw_reaction_add(reaction):
 async def on_raw_reaction_remove(reaction):
     if reaction.channel_id == CHANNEL_ID_DONT_RESPOND:
         return
-    if RUN_AUTO_COMMANDS and str(reaction.emoji) == "✅":
+    from commands.council_instruction_achievements import is_check
+    if RUN_AUTO_COMMANDS and is_check(reaction.emoji):
         _refresh_council_instructions(reaction)
     from ticket_flow import on_assignment_removed
     await on_assignment_removed(client, reaction, FF)
@@ -358,7 +359,8 @@ async def on_raw_reaction_clear(payload):
 
 @client.event
 async def on_raw_reaction_clear_emoji(payload):
-    if str(payload.emoji) == "✅":
+    from commands.council_instruction_achievements import is_check
+    if is_check(payload.emoji):
         _refresh_council_instructions(payload)
 
 

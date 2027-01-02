@@ -2,9 +2,10 @@
 
 Greg discovers the Rank 1, Rank 2 and Rank 3 instruction threads under channel
 `1278369017643663361`, even if they are archived. The owner
-(`355169964027805698`) marks a step with ✅. Other Council Members' ✅ reactions
-on those marked messages count once per message per member. Other reactions,
-non-Council members, bots and the owner's catalog marker do not count.
+(`355169964027805698`) marks a step with ✅. All Council Members' ✅ reactions,
+including the owner's, count once per marked message per member. Normal and
+super reactions and Unicode presentation variants count only once. Other
+reactions, non-Council members and bots do not count.
 
 ## Progress and rewards
 
@@ -48,6 +49,8 @@ existing purchases aren't revoked.
   a short delay, and a full reconciliation every 15 minutes repairs missed
   reactions and handles archived threads/content changes. Nickname updates
   require Greg's existing Manage Nicknames permission and role hierarchy.
+  Members with protected nicknames (including the server owner) still earn
+  achievement credit, even if Discord prevents Greg from editing their names.
 - Grant Greg access to the parent channel and each instruction thread, including
   View Channel and Read Message History. Existing private threads also need to
   be visible to Greg. Do not grant unnecessary permissions beyond those needed.
