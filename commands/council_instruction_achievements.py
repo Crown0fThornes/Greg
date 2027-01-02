@@ -34,6 +34,11 @@ class IncompleteCatalog(Exception):
     """Do not award based on a partial or ambiguous view of the instructions."""
 
 
+def is_check(emoji):
+    """Treat the optional Unicode presentation selector as the same check."""
+    return str(emoji).replace("\ufe0f", "").replace("\ufe0e", "") == CHECK
+
+
 def rank_of(thread):
     if getattr(thread, "parent_id", None) != CHANNEL_ID:
         return None
@@ -127,20 +132,27 @@ async def collect_catalog(guild):
         if not permissions.view_channel or not permissions.read_message_history:
             raise IncompleteCatalog(f"Cannot read Rank {rank} instruction history")
         async for message in thread.history(limit=None):
-            reaction = next((r for r in message.reactions if str(r.emoji) == CHECK), None)
-            if reaction is None:
-                continue
-            # A user's normal or super check counts once. A super reaction
-            # must not award a second point for an already-checked message.
             checked = set()
-            for reaction_type, count in ((discord.ReactionType.normal, getattr(reaction, "normal_count", 1)),
-                                         (discord.ReactionType.burst, getattr(reaction, "burst_count", 0))):
-                if count:
-                    checked.update([int(user.id) async for user in reaction.users(
-                        limit=None, type=reaction_type) if not user.bot])
+            for reaction in message.reactions:
+                if not is_check(reaction.emoji):
+                    continue
+                # Merge all matching Unicode variants and both reaction types.
+                # The same person's normal and super checks count just once.
+                normal = getattr(reaction, "normal_count", 0)
+                burst = getattr(reaction, "burst_count", 0)
+                # discord.py uses 0 for missing count_details. If Discord
+                # supplies no or inconsistent breakdown, do not skip users
+                # based on those hints; ask for both types.
+                total = getattr(reaction, "count", 0)
+                breakdown_known = normal + burst > 0 and normal + burst == total
+                for kind, count in ((discord.ReactionType.normal, normal),
+                                    (discord.ReactionType.burst, burst)):
+                    if count or not breakdown_known:
+                        checked.update([int(user.id) async for user in reaction.users(
+                            limit=None, type=kind) if not user.bot])
             if MARKER_ID in checked:
-                # The owner's check identifies the task, not a completion.
-                steps[message.id] = Step(rank, frozenset(checked - {MARKER_ID}))
+                # The owner's check both identifies the step and earns credit.
+                steps[message.id] = Step(rank, frozenset(checked))
     if not steps:
         raise IncompleteCatalog("No owner-marked instruction steps found")
     return Catalog(steps, frozenset(threads))
@@ -191,6 +203,9 @@ async def apply_catalog(guild, catalog, set_nick, *, valid=lambda: True):
                 member = await guild.fetch_member(uid)
             except discord.NotFound:
                 continue
+            except discord.HTTPException:
+                log.warning("Could not verify Council member %s; will retry", uid, exc_info=True)
+                continue
         if not valid():
             return
         if not is_council(member):
@@ -199,12 +214,23 @@ async def apply_catalog(guild, catalog, set_nick, *, valid=lambda: True):
         badge, upgraded = award(neighbor, catalog.level(uid))
         if badge is None:
             continue
+        # Discord never permits a bot to edit the server owner's nickname.
+        # Still persist the owner's earned reward, without repeated futile edits.
+        if uid == getattr(guild, "owner_id", None):
+            continue
         # Retry a failed nickname change on the next scan, without giving the
         # user a duplicate item. Respect hide and Invisibility Cloak.
         visible = (badge.should_display_event_emoji()
                    and not neighbor.get_item_of_name("Invisibility Cloak"))
         if upgraded or (visible and badge.get_value("emoji") not in member.display_name):
-            await set_nick(member, guild)
+            try:
+                await set_nick(member, guild)
+            except Exception:
+                # A nickname update is separate from the earned achievement.
+                # A bad nickname, role hierarchy or API failure must not
+                # prevent subsequent members from receiving their badges.
+                log.warning("Could not refresh Council badge nickname for %s; will retry",
+                            uid, exc_info=True)
 
 
 class Coordinator:

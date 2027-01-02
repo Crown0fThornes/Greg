@@ -113,6 +113,19 @@ class NicknameTests(unittest.IsolatedAsyncioTestCase):
             self.reward(emoji)
         self.assertEqual(await self.render(), "[P] Lincoln 🐔🎁🌷🎂")
 
+    async def test_council_badge_renders_for_fetched_member_missing_from_cache(self):
+        self.items.append(Item("Council Instruction Achievement", "event_emoji", -1,
+                               emoji="🐔", display="True", council_instruction_level=5))
+        self.user.guild = self.guild
+        self.guild.get_member = lambda uid: None
+        self.assertEqual(await self.render(), "[P] Lincoln 🐔")
+
+    async def test_uncached_member_from_different_guild_is_not_edited(self):
+        self.user.guild = SimpleNamespace(id=999)
+        self.guild.get_member = lambda uid: None
+        self.assertEqual(await self.render(), "Lincoln")
+        self.user.edit.assert_not_awaited()
+
     async def test_council_achievement_respects_hidden_choice(self):
         self.items.append(Item("Council Instruction Achievement", "event_emoji", -1,
                                emoji="🐓", display="False", council_instruction_level=6))
