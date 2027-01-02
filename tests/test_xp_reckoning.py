@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import custom_types
 from custom_types import Neighbor, Item
-from commands import counting_scores, monthly_community_prizes, monthly_family_xp
+from commands import counting_scores, inactive_xp_cleanup, monthly_community_prizes, monthly_family_xp
 
 SOURCE = Path(__file__).resolve().parents[1] / "commands" / "commands.py"
 FF_GUILD = 647883751853916162
@@ -35,6 +35,9 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
         marker = patch.object(custom_types, "LEGACY_XP_TRACKING_FLAG", self.flag)
         marker.start()
         self.addCleanup(marker.stop)
+        history = patch.object(inactive_xp_cleanup, "STATE_PATH", Path(tmp.name) / "inactive.json")
+        history.start()
+        self.addCleanup(history.stop)
 
     async def run_reckoning(self, month, balances, *, year=2027, reset_legacy=False):
         members = {}
@@ -73,7 +76,8 @@ class XPReckoningTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(all(member.legacyXP == 0 for member in members.values()))
 
         channel = NS(send=AsyncMock(side_effect=send))
-        guild = NS(fetch_channel=AsyncMock(return_value=channel))
+        guild = NS(id=FF_GUILD, fetch_channel=AsyncMock(return_value=channel),
+                   get_member=lambda uid: members.get(uid))
         client = NS(get_guild=lambda _: guild)
         snapshot = Mock(side_effect=AssertionError("Reset must not create or replace prize eligibility"))
         with (
